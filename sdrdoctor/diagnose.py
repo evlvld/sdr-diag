@@ -4,7 +4,7 @@ from __future__ import annotations
 import statistics
 from dataclasses import asdict, dataclass, field
 
-from sdrdoctor.checker import CheckData, PopProbe
+from sdrdoctor.checker import CheckData
 from sdrdoctor.config import SdrConfig
 from sdrdoctor.steamlog import Session
 from sdrdoctor.trace import SEGMENT_NAMES, TraceResult
@@ -24,6 +24,7 @@ class Finding:
     title: str
     detail: str
     evidence: dict = field(default_factory=dict)
+    tip: str | None = None
 
 
 @dataclass
@@ -72,10 +73,6 @@ class Verdict:
         }
 
 
-def _fmt(v: float | None) -> str:
-    return "—" if v is None else f"{v:.0f}"
-
-
 def _segment_blame(segment: str | None) -> str:
     return "sdr" if segment == "valve" else ("lan" if segment == "lan" else "isp")
 
@@ -120,9 +117,11 @@ def _check_anchors(data: CheckData, out: list[Finding]) -> None:
     alive = [s for s in data.anchors.values() if s.alive]
     if not alive:
         if data.anchors:
-            out.append(Finding("isp", 2, "Нет ответа от опорных узлов (1.1.1.1, 8.8.8.8…)",
+            gw_ok = bool(data.gateway and data.gateway.stats and data.gateway.stats.alive)
+            out.append(Finding("isp" if gw_ok else "info", 2 if gw_ok else 0,
+                               "Нет ответа от опорных узлов (1.1.1.1, 8.8.8.8…)",
                                "ICMP наружу не проходит вообще — либо интернет лежит, либо ICMP режется "
-                               "файрволом клуба/провайдера. Метрики ниже могут быть неполными."))
+                               "файрволом клуба/провайдера/антивирусом. Метрики ниже могут быть неполными."))
         return
     loss = statistics.median(s.loss_pct for s in alive)
     spread = statistics.median(s.spread or 0 for s in alive)
@@ -230,7 +229,9 @@ def _check_udp_vs_icmp(data: CheckData, out: list[Finding]) -> None:
                        "Steam меряет пинг до релеев своими UDP-пакетами, и он заметно выше, чем ping до тех же релеев: "
                        f"{rows}. Это похоже на шейпинг/DPI игрового UDP у провайдера (или на ТСПУ)."
                        + (" Лог CS2 старше 6 часов — сравнение менее надёжно, запустите поиск матча заново." if old else ""),
-                       {p.code: {"steam_udp": p.steam_direct, "icmp_min": round(p.stats.min, 1)} for p, _ in worse}))
+                       {p.code: {"steam_udp": p.steam_direct, "icmp_min": round(p.stats.min, 1)} for p, _ in worse},
+                       tip="Сначала отключите на роутере клуба QoS/IPS/«игровое ускорение» и проверьте снова. Если не "
+                           "помогло — попросите провайдера вывести UDP 27015–27200 до AS32590 (Valve) из-под шейпинга/DPI."))
 
 
 def _check_steam_routes(data: CheckData, out: list[Finding]) -> None:
@@ -324,7 +325,8 @@ def _check_sessions(data: CheckData, cfg: SdrConfig, out: list[Finding]) -> list
             server, cands, conf = cfg.resolve(data.options.server_pop), [cfg.resolve(data.options.server_pop)], "указан вручную"
         else:
             server, cands, err = infer_server_pop(sess, cfg)
-            conf = "высокая" if err is not None and err <= 4 and len(cands) <= 2 else "низкая"
+            elsewhere = [c for c in cands if (cfg.backbone_ms(server, c) or 99) > 3]
+            conf = "высокая" if err is not None and err <= 4 and not elsewhere else "низкая"
         ideal, ideal_entry = ideal_route(data, cfg, server) if server else (None, None)
         if ideal is not None:
             ideal += p.remote or 0
@@ -344,7 +346,9 @@ def _check_sessions(data: CheckData, cfg: SdrConfig, out: list[Finding]) -> list
             out.append(Finding("sdr", 3, f"SDR повёл трафик неоптимальным маршрутом ({tag})",
                                f"Выбран вход {p.relay}: {p.ping} мс = {p.front} (вы→релей) + {p.interior} (сеть Valve) + "
                                f"{p.remote} (до сервера). Сервер, судя по задержкам, в {server}. Через вход {ideal_entry} "
-                               f"было бы ≈{ideal:.0f} мс — на {p.ping - ideal:.0f} мс быстрее.", ev))
+                               f"было бы ≈{ideal:.0f} мс — на {p.ping - ideal:.0f} мс быстрее.", ev,
+                               tip=f"Обход: запретить в Windows Firewall исходящий UDP на релеи POP «{p.pop}» "
+                                   f"(например {p.ip}), тогда SDR возьмёт вход {ideal_entry}. Список IP — `sdr-doctor pops --ips`."))
         if typical is not None and p.interior is not None and p.interior - typical > max(12, 0.3 * typical):
             out.append(Finding("sdr", 2, f"Внутренний участок сети Valve медленнее обычного ({tag})",
                                f"{p.pop}→{server}: {p.interior} мс, а по данным самой Valve (typical_pings) — "
@@ -448,6 +452,8 @@ def diagnose(data: CheckData, cfg: SdrConfig) -> Verdict:
     (top, top_score), (_, second) = ranked[0], ranked[1]
 
     measured = any(p.alive for p in data.pops) or any(s.alive for s in data.anchors.values())
+    if not measured and not (data.steam and data.steam.has_ping_data):
+        top_score = 0
     if top_score == 0:
         blame = "ok" if measured or (data.steam and data.steam.has_ping_data) else "unknown"
         confidence = "средняя" if blame == "ok" else "—"
@@ -469,18 +475,16 @@ def diagnose(data: CheckData, cfg: SdrConfig) -> Verdict:
     elif blame == "ok":
         summary = "Потерь и скачков нет, задержки до POP'ов Valve соответствуют расстоянию."
     else:
-        summary = "Ни один узел не ответил — проверьте, что есть интернет и ICMP не заблокирован."
+        summary = ("Ни один узел не ответил на ICMP — проверьте, что есть интернет и ping не режет файрвол. "
+                   "Без ICMP можно разобрать только лог CS2: `sdr-doctor log`.")
 
-    recs: list[str] = []
+    recs: list[str] = list(dict.fromkeys(f.tip for f in findings if f.tip and f.severity >= 2))
     if blame == "mixed":
         for k, _ in ranked:
             if scores[k]:
                 recs += _RECOMMENDATIONS[k][:2]
     else:
-        recs = list(_RECOMMENDATIONS.get(blame, []))
+        recs += _RECOMMENDATIONS.get(blame, [])
 
     return Verdict(blame, confidence, _HEADLINES[blame], summary, scores, findings, sessions, recs)
 
-
-def fmt_ms(v: float | None) -> str:
-    return _fmt(v)
