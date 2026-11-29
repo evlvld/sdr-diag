@@ -1,0 +1,150 @@
+[SteamNetSockets] Refreshing ping measurements
+[SteamNetSockets] SDR RelayNetworkStatus:  avail=OK  config=OK  anyrelay=OK   (Refreshing ping measurements)
+[SplitScreen] Writing configuration for slot 0
+[SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 131 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+[SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 2388 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+[SteamNetSockets] [#3664767147 SDR server steamid:90179281167597595 vport 0] Lost backup #1 atl#166 (162.254.199.173:27042).  session_inactivity_timeout
+[SteamNetSockets] Ping measurement completed in 2.8s.  Relays: 23 valid, 1 great, 4 good+, 11 ok+, 26 ignored
+[SteamNetSockets] Ping location: ord=17+1,atl=33+3,jfk=38+3/34+1,iad=37+3/35+1,dfw=/38+1,sea=/62+1,lax=/63+1,lhr=104+10,par=106+10/111+1,fra=164+16/120+1,gru=146+14,sgp=233+23/233+20
+[SteamNetSockets] SDR RelayNetworkStatus:  avail=OK  config=OK  anyrelay=OK   (OK.  Relays: 23 valid, 1 great, 4 good+, 11 ok+, 26 ignored)
+[SteamNetSockets] [#3664767147 SDR server steamid:90179281167597595 vport 0] We are in state 4 and have been waiting 40.6s to be cleaned up.  Did you forget to call CloseConnection()?
+Ping measurement completed after 2.9s.  Sending sample to GC
+SDR ping location: ord=17+1,atl=33+3,jfk=38+3/34+1,iad=37+3/35+1,dfw=/38+1,sea=/62+1,lax=/63+1,lhr=104+10,par=106+10/111+1,fra=164+16/120+1,gru=146+14,sgp=233+23/233+20
+Measured RTT to 54 POPs.  mm_dedicated_search_maxping=150
+(This list may include POPs without any gameservers)
+  ord: 17ms via direct route
+  atl: 33ms via direct route
+  jfk: 34ms via ord (front=17ms, back=17ms) 4ms faster than direct ping of 38ms
+  iad: 35ms via ord (front=17ms, back=18ms) 2ms faster than direct ping of 37ms
+  dfw: 38ms via ord (front=17ms, back=21ms)
+  sea: 62ms via ord (front=17ms, back=45ms)
+  eat: 62ms via ord (front=17ms, back=45ms)
+  lax: 63ms via ord (front=17ms, back=46ms)
+  lhr: 104ms via direct route
+  par: 111ms via ord (front=17ms, back=94ms)
+  ams: 116ms via ord (front=17ms, back=99ms)
+  fra: 120ms via ord (front=17ms, back=103ms) 44ms faster than direct ping of 164ms
+  mad: 124ms via direct route
+  vie: 126ms via par (front=106ms, back=20ms) 21ms faster than direct ping of 147ms
+  waw: 131ms via par (front=106ms, back=25ms)
+  sto: 132ms via ams (front=112ms, back=20ms)
+  sto2: 132ms via ams (front=112ms, back=20ms) 7ms faster than direct ping of 139ms
+  hel: 139ms via ams (front=112ms, back=27ms)
+  gru: 146ms via direct route
+  -- below this line ping exceeds mm_dedicated_search_maxping --
+  scl: 153ms via direct route
+  tyo: 173ms via direct route
+  eze: 174ms via gru (front=146ms, back=28ms) 8ms faster than direct ping of 182ms
+  syd: 197ms via direct route
+  hkg: 200ms via direct route
+  seo: 203ms via tyo (front=173ms, back=30ms) 440ms faster than direct ping of 643ms
+  cant: 208ms via hkg (front=200ms, back=8ms) 230ms faster than direct ping of 438ms
+  pwg: 208ms via hkg (front=200ms, back=8ms) 954ms faster than direct ping of 1162ms
+  pwz: 208ms via direct route
+  can: 209ms via hkg (front=200ms, back=9ms)
+  canu: 209ms via hkg (front=200ms, back=9ms) 27ms faster than direct ping of 236ms
+  canm: 213ms via hkg (front=200ms, back=13ms) 56ms faster than direct ping of 269ms
+  shb: 218ms via pwz (front=208ms, back=10ms)
+  shau: 219ms via pwz (front=208ms, back=11ms) 228ms faster than direct ping of 447ms
+  sha: 219ms via pwz (front=208ms, back=11ms)
+  shat: 219ms via pwz (front=208ms, back=11ms) 955ms faster than direct ping of 1174ms
+  pww: 224ms via pwz (front=208ms, back=16ms)
+  sham: 224ms via pwz (front=208ms, back=16ms)
+  tsnt: 231ms via pwz (front=208ms, back=23ms)
+  sgp: 233ms via hkg (front=200ms, back=33ms)
+  ctuu: 236ms via hkg (front=200ms, back=36ms)
+  tsnu: 237ms via pwz (front=208ms, back=29ms)
+  pwj: 238ms via pwz (front=208ms, back=30ms)
+  tsn: 239ms via pwz (front=208ms, back=31ms)
+  tsnm: 241ms via pwz (front=208ms, back=33ms)
+  pwu: 245ms via pwz (front=208ms, back=37ms)
+  ctut: 245ms via pwz (front=208ms, back=37ms)
+  dxb: 261ms via direct route
+  maa: 264ms via hkg (front=200ms, back=64ms) 134ms faster than direct ping of 398ms
+  ctum: 265ms via hkg (front=200ms, back=65ms) 91ms faster than direct ping of 356ms
+  jnb: 271ms via direct route
+  bom: 282ms via hkg (front=200ms, back=82ms) 124ms faster than direct ping of 406ms
+  bom2: 288ms via dxb (front=261ms, back=27ms) 1015ms faster than direct ping of 1303ms
+  ctu: 356ms via ctum (front=356ms, back=0ms)
+  lim: 426ms via gru (front=146ms, back=280ms) 57ms faster than direct ping of 483ms
+Obtained direct RTT measurements to relays in 35 POPs.  Closest 15 are:
+  ord: 17ms
+  atl: 33ms
+  iad: 37ms
+  jfk: 38ms
+  lhr: 104ms
+  par: 106ms
+  ams: 112ms
+  mad: 124ms
+  waw: 130ms
+  hel: 138ms
+  sto2: 139ms
+  gru: 146ms
+  vie: 147ms
+  scl: 153ms
+  fra: 164ms
+Confirmed best official datacenter ping: 17 ms
+[SplitScreen] Writing configuration for slot 0
+[SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 131 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+[SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 2388 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+[SteamNetSockets] [#3664767147 SDR server steamid:90179281167597595 vport 0] Discarding inactive session ord#216 (162.254.193.99:27046).  ConnectionShutdown
+[Client] CheckServerReservation: 2 @ =[A:1:337133595:24980] (1 conn)
+[SteamNetSockets] Already have a ticket for server 'steamid:90179281167597595' with older expiry 1704518065.  Discarding and replacing with new ticket expiring at 1704518131
+[SteamNetSockets] Received Steam datagram ticket for server steamid:90179281167597595 vport 0.
+Received SDR ticket for [A:1:337133595:24980]
+[Client] CheckServerReservationUpdate: 0 -> 1 conn for update
+[NetSteamConn] Established cacheable shared Steam Net Connection to '=[A:1:337133595:24980]'
+[SteamNetSockets] Received Stats from atl#166 (162.254.199.173:27042) using incorrect/stale connection ID 3664767147.  Rejecting wth NoConnection reply.
+[SteamNetSockets] [#2505917726 SDR server steamid:90179281167597595 vport 0] Requesting session from ord#216 (162.254.193.99:27046).  Ping = 17 = 17+0 (front+back).  Rank=1 Score=29
+[SteamNetSockets] [#2505917726 SDR server steamid:90179281167597595 vport 0] Selecting ord#216 (162.254.193.99:27046) as primary.  (Ping = 17 = 17+0+0 (front+interior+remote).  Rank=1 Score=18)
+[SteamNetSockets] [#2505917726 SDR server steamid:90179281167597595 vport 0] Requesting session from atl#166 (162.254.199.173:27042).  Ping = 52 = 33+19 (front+back).  Rank=2 Score=70
+[SteamNetSockets] [#2505917726 SDR server steamid:90179281167597595 vport 0] Selecting atl#166 (162.254.199.173:27042) as backup #1 (Ping = 52 = 33+19+0 (front+interior+remote).  Rank=2 Score=55)
+[SteamNetSockets] [#2505917726 SDR server steamid:90179281167597595 vport 0] connected
+[Client] Sending A2S_RESERVE_CHECK [13984 protocol] EC5A02C6:00000002 [18374967983614443503] to =[A:1:337133595:24980]
+[SplitScreen] Writing configuration for slot 0
+[SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 131 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+[SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 2388 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+[Client] CheckServerReservationUpdate: 1 conn periodic update
+[Client] Message received from =[A:1:337133595:24980] [2] 19 byte(s)
+[Client] Response arrived from =[A:1:337133595:24980] [2] v13984 t3965321926
+[Client] Server confirmed all players =[A:1:337133595:24980] [2] v13984 t3965321926 (2, 0)
+[Client] CheckServerReservationRelease: =[A:1:337133595:24980] -> 4 (0 conn)
+[Client] CheckServerReservationUpdate: 1 -> 0 conn after update
+[SplitScreen] Writing configuration for slot 0
+[SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 131 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+[SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 2388 bytes OK
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+[SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+[HostStateManager] CHostStateMgr::QueueNewRequest( Remote Connect (=[A:1:337133595:24980]), 8 )
+[HostStateManager] HostStateRequest::Start(HSR_GAME):  loop(remoteconnect) id(8) addons() desc(Remote Connect (=[A:1:337133595:24980]))
+[EngineServiceManager] SwitchToLoop remoteconnect requested:  id [8] addons []
+[Client] CL:  IGameSystem::LoopDeactivateAllSystems {
+[Client] CL:  } IGameSystem::LoopDeactivateAllSystems done
+[Client] CL:  Disconnecting from server: NETWORK_DISCONNECT_LOOPDEACTIVATE
+[NetSteamConn] Closing Steam Net Connection on socket 'client' to loopback:1, handle #2396739390 (2055 NETWORK_DISCONNECT_LOOPDEACTIVATE)
+[NetSteamConn] CloseSteamNetConnection handle #2396739390 (userdata 1)
+[NetSteamConn] Disassociating NetChan       client                      [-1] (unknown) from Steam Net Connection handle #2396739390 (userdata 1)
+[SteamNetSockets] [#2396739390 pipe] closed by app, linger requested but not needed (2055) NETWORK_DISCONNECT_LOOPDEACTIVATE
+[SteamNetSockets] [#829963197 pipe] closed by peer (2055): NETWORK_DISCONNECT_LOOPDEACTIVATE
+[NetSteamConn] Removing Steam Net Connection for loopback:1, handle #2396739390
+[Networking] Closing 'client' poll group
+[Server] SV:  IGameSystem::LoopDeactivateAllSystems {
+[Host] HO:  IGameSystem::LoopDeactivateAllSystems {
+[Host] HO:  } IGameSystem::LoopDeactivateAllSystems done
+[Server] SV:  } IGameSystem::LoopDeactivateAllSystems done
+[Server] SV:  Server shutting down: NETWORK_DISCONNECT_LOOPDEACTIVATE (55)
+[Server] CNetworkGameServerBase::SetServerState (ss_active -> ss_dead)

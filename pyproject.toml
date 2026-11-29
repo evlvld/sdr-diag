@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sdr-doctor"
+version = "0.1.0"
+description = "Диагностика пинга в CS2: виноват Steam Datagram Relay или провайдер"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "rich>=13.7",
+    "icmplib>=3.0.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sdr-doctor = "sdrdoctor.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sdrdoctor*"]
+
+[tool.setuptools.package-data]
+sdrdoctor = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

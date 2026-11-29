@@ -1,0 +1,224 @@
+"""Runs all measurements and collects them into CheckData."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from sdrdoctor.asn import AsnResolver, is_private
+from sdrdoctor.config import SdrConfig
+from sdrdoctor.geo import ClientInfo, haversine_km, physical_min_rtt, reasonable_rtt
+from sdrdoctor.icmp import Pinger, probe_many, run_series
+from sdrdoctor.stats import ProbeStats
+from sdrdoctor.steamlog import SteamLog
+from sdrdoctor.trace import Hop, TraceResult, trace
+
+DEFAULT_ANCHORS = {
+    "Cloudflare DNS": "1.1.1.1",
+    "Google DNS": "8.8.8.8",
+    "Яндекс DNS": "77.88.8.8",
+}
+
+
+@dataclass
+class CheckOptions:
+    samples: int = 30
+    interval: float = 0.2
+    timeout: float = 1.0
+    deep_pops: int = 6
+    force_pops: list[str] = field(default_factory=list)
+    anchors: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_ANCHORS))
+    traces: bool = True
+    trace_pops: int = 2
+    server_pop: str | None = None
+    game_ping: int | None = None
+
+
+@dataclass
+class PopProbe:
+    code: str
+    desc: str
+    lat: float | None
+    lon: float | None
+    relays_total: int
+    distance_km: float | None = None
+    physical_ms: float | None = None
+    reasonable_ms: float | None = None
+    stats: ProbeStats | None = None
+    best_relay: str | None = None
+    relays_alive: int = 0
+    deep: bool = False
+    geo_note: str | None = None
+    steam_direct: int | None = None
+    steam_total: int | None = None
+    steam_via: str | None = None
+
+    @property
+    def alive(self) -> bool:
+        return bool(self.stats and self.stats.alive)
+
+    @property
+    def excess_ms(self) -> float | None:
+        if not self.alive or self.reasonable_ms is None:
+            return None
+        return self.stats.min - self.reasonable_ms
+
+    def to_dict(self) -> dict:
+        return {
+            "code": self.code,
+            "desc": self.desc,
+            "distance_km": None if self.distance_km is None else round(self.distance_km),
+            "physical_ms": None if self.physical_ms is None else round(self.physical_ms, 1),
+            "reasonable_ms": None if self.reasonable_ms is None else round(self.reasonable_ms, 1),
+            "excess_ms": None if self.excess_ms is None else round(self.excess_ms, 1),
+            "relays_total": self.relays_total,
+            "relays_alive": self.relays_alive,
+            "best_relay": self.best_relay,
+            "deep": self.deep,
+            "stats": self.stats.to_dict() if self.stats else None,
+            "steam_direct": self.steam_direct,
+            "steam_total": self.steam_total,
+            "steam_via": self.steam_via,
+            "geo_note": self.geo_note,
+        }
+
+
+@dataclass
+class CheckData:
+    started: float
+    finished: float = 0.0
+    pinger: str = ""
+    config_revision: int = 0
+    config_source: str = ""
+    client: ClientInfo | None = None
+    anchors: dict[str, ProbeStats] = field(default_factory=dict)
+    gateway: Hop | None = None
+    pops: list[PopProbe] = field(default_factory=list)
+    traces: list[TraceResult] = field(default_factory=list)
+    steam: SteamLog | None = None
+    steam_log_age_s: float | None = None
+    options: CheckOptions = field(default_factory=CheckOptions)
+    notes: list[str] = field(default_factory=list)
+
+    def pop(self, code: str) -> PopProbe | None:
+        for p in self.pops:
+            if p.code == code:
+                return p
+        return None
+
+    def alive_pops(self) -> list[PopProbe]:
+        return sorted((p for p in self.pops if p.alive), key=lambda p: p.stats.median)
+
+
+def _best_relay(stats: dict[str, ProbeStats], ips: list[str]) -> tuple[str | None, ProbeStats | None, int]:
+    alive = [(ip, stats[ip]) for ip in ips if ip in stats and stats[ip].alive]
+    if not alive:
+        return None, (stats.get(ips[0]) if ips else None), 0
+    ip, st = min(alive, key=lambda x: (x[1].median + x[1].loss_pct, x[1].min))
+    return ip, st, len(alive)
+
+
+def run_check(
+    pinger: Pinger,
+    cfg: SdrConfig,
+    opts: CheckOptions,
+    asn_resolver: AsnResolver,
+    client: ClientInfo | None,
+    steam: SteamLog | None,
+    steam_log_age_s: float | None = None,
+    status: Callable[[str], None] = lambda _m: None,
+) -> CheckData:
+    data = CheckData(
+        started=time.time(),
+        pinger=pinger.name,
+        config_revision=cfg.revision,
+        config_source=cfg.source,
+        client=client,
+        steam=steam,
+        steam_log_age_s=steam_log_age_s,
+        options=opts,
+    )
+    for p in cfg.relay_pops():
+        probe = PopProbe(p.code, p.desc, p.lat, p.lon, len(p.relays), geo_note=p.geo_note)
+        if client and client.lat is not None and p.lat is not None:
+            probe.distance_km = haversine_km(client.lat, client.lon, p.lat, p.lon)
+            probe.physical_ms = physical_min_rtt(probe.distance_km)
+            probe.reasonable_ms = reasonable_rtt(probe.distance_km)
+        if steam:
+            probe.steam_direct = steam.direct_ms(p.code)
+            r = steam.routes.get(p.code)
+            if r:
+                probe.steam_total, probe.steam_via = r.total, r.via
+        data.pops.append(probe)
+
+    status("Быстрый замер всех POP'ов SDR и опорных узлов…")
+    quick_targets = [cfg.pops[p.code].relays[0].ip for p in data.pops]
+    quick_n = max(4, opts.samples // 6)
+    quick = probe_many(pinger, quick_targets + list(opts.anchors.values()), quick_n, opts.interval, opts.timeout)
+    for p, ip in zip(data.pops, quick_targets):
+        p.stats, p.best_relay = quick.get(ip), ip
+        p.relays_alive = 1 if p.alive else 0
+
+    deep: list[str] = []
+    for code in opts.force_pops:
+        code = cfg.resolve(code)
+        if data.pop(code):
+            deep.append(code)
+    if opts.server_pop and data.pop(cfg.resolve(opts.server_pop)):
+        deep.append(cfg.resolve(opts.server_pop))
+    if steam:
+        for s in steam.sessions:
+            for sel in s.selections:
+                code = cfg.resolve(sel.pop)
+                if data.pop(code):
+                    deep.append(code)
+    deep += [p.code for p in data.alive_pops()[: opts.deep_pops]]
+    deep += [p.code for p in sorted((p for p in data.pops if p.distance_km is not None), key=lambda p: p.distance_km)[:3]]
+    deep = list(dict.fromkeys(deep))
+
+    status(f"Подробный замер {len(deep)} ближайших POP'ов (все релеи, {opts.samples} пакетов) и опорных узлов…")
+    targets = [r.ip for code in deep for r in cfg.pops[code].relays]
+    full = probe_many(pinger, targets + list(opts.anchors.values()), opts.samples, opts.interval, opts.timeout)
+    for code in deep:
+        p = data.pop(code)
+        ips = [r.ip for r in cfg.pops[code].relays]
+        p.best_relay, p.stats, p.relays_alive = _best_relay(full, ips)
+        if p.best_relay is None:
+            p.best_relay = ips[0]
+        p.deep = True
+    data.anchors = {name: full[ip] for name, ip in opts.anchors.items()}
+
+    if opts.traces:
+        trace_targets: list[tuple[str, str]] = []
+        first_anchor = next(iter(opts.anchors.items()), None)
+        if first_anchor:
+            trace_targets.append((first_anchor[1], f"{first_anchor[0]} ({first_anchor[1]})"))
+        if steam:
+            for s in steam.sessions[-1:]:
+                if s.primary:
+                    trace_targets.append((s.primary.ip, f"релей матча {s.primary.relay}"))
+        alive_deep = [p for p in data.alive_pops() if p.deep]
+        by_distance = sorted((p for p in alive_deep if p.distance_km is not None), key=lambda p: p.distance_km)
+        for p in (alive_deep[: opts.trace_pops] + by_distance[:1]):
+            trace_targets.append((p.best_relay, f"SDR {p.code} — {p.desc}"))
+        seen: set[str] = set()
+        client_asn = client.asn if client else None
+        for ip, label in trace_targets:
+            if ip in seen:
+                continue
+            seen.add(ip)
+            status(f"Трассировка: {label}…")
+            data.traces.append(
+                trace(pinger, ip, label, asn_resolver, client_asn, samples=max(10, opts.samples * 2 // 3),
+                      interval=opts.interval, timeout=opts.timeout)
+            )
+        if data.traces and data.traces[0].hops:
+            h = data.traces[0].hops[0]
+            if h.ip and is_private(h.ip):
+                status(f"Замер шлюза клуба {h.ip}…")
+                gw = Hop(ttl=1, ip=h.ip, segment="lan")
+                gw.stats = run_series(pinger, h.ip, opts.samples * 2, opts.interval / 2, opts.timeout)
+                data.gateway = gw
+
+    data.finished = time.time()
+    return data
