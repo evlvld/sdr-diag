@@ -9,6 +9,7 @@ from sdrdoctor.asn import AsnResolver, is_private
 from sdrdoctor.config import SdrConfig
 from sdrdoctor.geo import ClientInfo, haversine_km, physical_min_rtt, reasonable_rtt
 from sdrdoctor.icmp import Pinger, probe_many, run_series
+from sdrdoctor.netinfo import lan_dot1
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.steamlog import SteamLog
 from sdrdoctor.trace import Hop, TraceResult, trace
@@ -212,13 +213,28 @@ def run_check(
                 trace(pinger, ip, label, asn_resolver, client_asn, samples=max(10, opts.samples * 2 // 3),
                       interval=opts.interval, timeout=opts.timeout)
             )
-        if data.traces and data.traces[0].hops:
-            h = data.traces[0].hops[0]
-            if h.ip and is_private(h.ip):
-                status(f"Замер шлюза клуба {h.ip}…")
-                gw = Hop(ttl=1, ip=h.ip, segment="lan")
-                gw.stats = run_series(pinger, h.ip, opts.samples * 2, opts.interval / 2, opts.timeout)
-                data.gateway = gw
+    # Локалка — ping до x.x.x.1 подсети этого ПК. Если .1 не отвечает, берём
+    # первый приватный хоп трассировки (роутер иногда сидит на .254).
+    # В симуляции сеть не настоящая, адрес машины не трогаем.
+    lan_ip = None if pinger.name == "симуляция" else lan_dot1()
+    hop_ip = None
+    if data.traces and data.traces[0].hops:
+        first = data.traces[0].hops[0]
+        if first.ip and is_private(first.ip):
+            hop_ip = first.ip
+    target = hop_ip
+    if lan_ip and lan_ip != hop_ip:
+        status(f"Проверяю локалку {lan_ip}…")
+        if run_series(pinger, lan_ip, 3, 0.0, opts.timeout).alive:
+            target = lan_ip
+    elif lan_ip:
+        target = lan_ip
+    if target:
+        kind = "локалки" if target == lan_ip else "шлюза"
+        status(f"Замер {kind} {target}…")
+        gw = Hop(ttl=1, ip=target, segment="lan")
+        gw.stats = run_series(pinger, target, opts.samples * 2, opts.interval / 2, opts.timeout)
+        data.gateway = gw
 
     data.finished = time.time()
     return data

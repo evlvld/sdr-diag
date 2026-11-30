@@ -157,13 +157,15 @@ def cmd_log(args) -> int:
 
 
 def cmd_monitor(args) -> int:
-    from sdrdoctor.monitor import pick_targets, run_monitor
+    from sdrdoctor.monitor import MonitorTargets, pick_targets, run_monitor
 
     cfg = load_config(offline=args.offline)
     pinger = get_pinger()
     pops = [p.strip() for p in (args.pops or "").split(",") if p.strip()] or None
     with console.status("Выбираю цели…"):
         targets = pick_targets(pinger, cfg, _anchors(args.anchor), pops, args.top, args.timeout)
+    if args.lan_only:
+        targets = MonitorTargets(targets.gateway, {}, {})
     out = Path(args.out or Path(args.out_dir) / f"monitor-{time.strftime('%Y%m%d-%H%M')}.jsonl")
     log = args.console_log
     if not log and not args.no_console_log:
@@ -181,6 +183,32 @@ def cmd_analyze(args) -> int:
     from sdrdoctor.monitor import analyze_file
 
     analyze_file(Path(args.file), console)
+    return 0
+
+
+def cmd_mikrotik(args) -> int:
+    from sdrdoctor.mikrotik import render_rsc
+    from sdrdoctor.monitor import pick_targets
+
+    relays: list[tuple[str, str]] = []
+    if not args.offline:
+        cfg = load_config(offline=False)
+        pinger = get_pinger()
+        pops = [p.strip() for p in (args.pops or "").split(",") if p.strip()] or None
+        with console.status("Выбираю ближайшие релеи…"):
+            targets = pick_targets(pinger, cfg, _anchors(args.anchor), pops, args.top, args.timeout)
+        relays = list(targets.pops.items())
+        if targets.gateway:
+            console.print(f"С этого ПК локалка — [bold]{targets.gateway}[/]. "
+                          "На микротике x.x.x.1 обычно он сам, тогда скрипт меряет шлюз провайдера.")
+    else:
+        console.print("Без сети: в скрипте только шлюз, локалка и опорные узлы, без IP релеев.")
+    out = Path(args.out or Path(args.out_dir) / "sdr-loss.rsc")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(render_rsc(relays), encoding="utf-8")
+    console.print(f"Скрипт MikroTik: [bold]{out}[/]")
+    console.print("На роутере залить файл в Files и выполнить [bold]/import file-name=sdr-loss.rsc[/]. "
+                  "Дальше раз в минуту строка в лог и файл sdr-loss.log.")
     return 0
 
 
@@ -236,7 +264,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("monitor", help="долгий мониторинг в JSONL (запускайте на вечер)")
     _common(p, samples=20)
-    p.add_argument("--every", type=float, default=60, help="период замеров, с")
+    p.add_argument("--every", type=float, default=60, help="период замеров, с; потери до локалки считаются за эту минуту")
+    p.add_argument("--lan-only", action="store_true", help="только потери до локалки (ping x.x.x.1), раз в минуту")
     p.add_argument("--duration", type=float, help="сколько минут мониторить (по умолчанию — пока не остановят)")
     p.add_argument("--pops", metavar="a,b", help="какие POP'ы мониторить (по умолчанию 4 ближайших)")
     p.add_argument("--top", type=int, default=4)
@@ -245,9 +274,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-console-log", action="store_true")
     p.set_defaults(fn=cmd_monitor)
 
-    p = sub.add_parser("analyze", help="разбор файла мониторинга по часам")
+    p = sub.add_parser("analyze", help="разбор файла мониторинга по часам и по минутам локалки")
     p.add_argument("file")
     p.set_defaults(fn=cmd_analyze)
+
+    p = sub.add_parser("mikrotik", help="скрипт RouterOS: те же поминутные потери с микротика")
+    _common(p, samples=3)
+    p.add_argument("--pops", metavar="a,b", help="какие POP'ы прописать в скрипт (по умолчанию ближайшие)")
+    p.add_argument("--top", type=int, default=4)
+    p.add_argument("--out", help="куда записать .rsc (по умолчанию reports/sdr-loss.rsc)")
+    p.set_defaults(fn=cmd_mikrotik)
     return ap
 
 

@@ -1,6 +1,54 @@
 from sdrdoctor.config import load_config
+from sdrdoctor.mikrotik import render_rsc
+from sdrdoctor.monitor import lan_loss_summary, lan_probe_count
+from sdrdoctor.netinfo import dot1_address
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.trace import Hop, analyze_hops, classify_segments, parse_traceroute_output
+
+
+def test_dot1_is_the_club_router():
+    assert dot1_address("192.168.88.50") == "192.168.88.1"
+    assert dot1_address("10.20.30.15") == "10.20.30.1"
+    assert dot1_address("172.16.5.20") == "172.16.5.1"
+    assert dot1_address("192.168.88.1") is None  # this host is the router
+    assert dot1_address("8.8.8.8") is None
+    assert dot1_address("127.0.0.1") is None
+    assert dot1_address("169.254.1.20") is None
+    assert dot1_address("not-an-ip") is None
+
+
+def test_lan_probe_covers_a_minute():
+    assert lan_probe_count(60) == 60
+    assert lan_probe_count(30) == 30
+    assert lan_probe_count(120) == 60
+    assert lan_probe_count(0) == 60
+
+
+def test_lan_loss_summary_keeps_lossy_minutes():
+    def rec(ts, loss, sent=60):
+        got = sent - round(sent * loss / 100)
+        return {"ts": ts, "gateway": {"target": "192.168.1.1", "loss_pct": loss, "sent": sent,
+                                      "received": got, "median": 0.4, "jitter": 0.1}}
+
+    summary = lan_loss_summary([rec(1, 0.0), rec(2, 3.3), rec(3, 0.4)])
+    assert summary["minutes"] == 3 and summary["lossy"] == 1
+    assert summary["rows"][0]["loss_pct"] == 3.3
+    assert summary["max"] == 3.3
+
+
+def test_mikrotik_script_matches_the_pc_probe():
+    script = render_rsc([("sto", "155.133.230.1"), ("bad", "nope"), ("sto", "155.133.230.9")])
+    assert script.count("{") == script.count("}")
+    assert '($targets->"pop-sto") "155.133.230.1"' in script
+    assert "nope" not in script
+    assert "155.133.230.9" not in script  # duplicate pop name is skipped
+    assert "1.1.1.1" in script and "interval=1m" in script
+    assert "x.x.x.1" in script
+    bare = render_rsc()
+    assert "pop-sto" not in bare
+    from pathlib import Path
+    shipped = Path("scripts/mikrotik-loss.rsc").read_text(encoding="utf-8")
+    assert shipped == bare
 
 
 def test_stats():

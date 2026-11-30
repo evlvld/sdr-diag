@@ -59,6 +59,8 @@ def test_reports_render():
     data, v = _run("sdr")
     html = render_html(data, v)
     assert "<html" in html and "Steam Datagram Relay" in html
+    assert "Локалка" in html and "релеи" in html and "class='cards'" in html
+    assert data.gateway and data.gateway.ip == "192.168.0.1"
     json.dumps(to_json(data, v), ensure_ascii=False)
 
 
