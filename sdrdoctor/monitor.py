@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import statistics
+import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -14,7 +15,8 @@ from rich.text import Text
 
 from sdrdoctor.asn import is_private
 from sdrdoctor.config import SdrConfig
-from sdrdoctor.icmp import Pinger, probe_many
+from sdrdoctor.icmp import Pinger, probe_many, run_series
+from sdrdoctor.netinfo import lan_dot1
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.steamlog import read_console_log
 from sdrdoctor.trace import discover_path
@@ -27,10 +29,25 @@ class MonitorTargets:
     pops: dict[str, str]  # pop code -> relay ip
 
 
+def lan_probe_count(every_s: float) -> int:
+    """How many pings cover one minute of loss to x.x.x.1: one per second, at most 60."""
+    if every_s <= 0:
+        return 60
+    return max(1, int(min(60.0, every_s)))
+
+
 def pick_targets(pinger: Pinger, cfg: SdrConfig, anchors: dict[str, str], pops: list[str] | None,
                  count: int = 4, timeout: float = 1.0) -> MonitorTargets:
     hops, _, _ = discover_path(pinger, next(iter(anchors.values())), max_hops=3, timeout=timeout)
-    gateway = hops[0] if hops and hops[0] and is_private(hops[0]) else None
+    via_trace = hops[0] if hops and hops[0] and is_private(hops[0]) else None
+    # Клубный роутер — это x.x.x.1. Берём его, если он отвечает; иначе первый хоп.
+    dot1 = lan_dot1()
+    gateway = via_trace
+    if dot1 and dot1 != via_trace:
+        if probe_many(pinger, [dot1], 2, 0, timeout)[dot1].alive:
+            gateway = dot1
+    elif dot1:
+        gateway = dot1
     chosen: dict[str, str] = {}
     if pops:
         for code in pops:
@@ -49,14 +66,43 @@ def pick_targets(pinger: Pinger, cfg: SdrConfig, anchors: dict[str, str], pops: 
     return MonitorTargets(gateway, anchors, chosen)
 
 
-def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, timeout: float) -> dict:
-    ips = list(t.anchors.values()) + list(t.pops.values()) + ([t.gateway] if t.gateway else [])
-    st = probe_many(pinger, ips, samples, interval, timeout)
+def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, timeout: float,
+            window_s: float) -> dict:
+    """Anchors and POPs are a short burst. Loss to the LAN (.1) is one ping per second for the minute."""
+    others = list(t.anchors.values()) + list(t.pops.values())
+    holder: dict[str, dict] = {}
+    errors: list[BaseException] = []
+
+    def burst() -> None:
+        try:
+            if others:
+                holder["st"] = probe_many(pinger, others, samples, interval, timeout)
+        except BaseException as exc:
+            errors.append(exc)
+
+    started = time.time()
+    gw_stats = None
+    lan_n = 0
+    if t.gateway:
+        lan_n = lan_probe_count(window_s)
+        if others:
+            th = threading.Thread(target=burst, daemon=True)
+            th.start()
+            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0))
+            th.join()
+        else:
+            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0))
+    else:
+        burst()
+    if errors:
+        raise errors[0]
+    st = holder.get("st") or {}
     return {
-        "ts": time.time(),
-        "gateway": st[t.gateway].to_dict() if t.gateway else None,
-        "anchors": {n: st[ip].to_dict() for n, ip in t.anchors.items()},
-        "pops": {c: st[ip].to_dict() for c, ip in t.pops.items()},
+        "ts": started,
+        "lan_window_s": lan_n or None,
+        "gateway": gw_stats.to_dict() if gw_stats else None,
+        "anchors": {n: st[ip].to_dict() for n, ip in t.anchors.items() if ip in st},
+        "pops": {c: st[ip].to_dict() for c, ip in t.pops.items() if ip in st},
     }
 
 
@@ -80,8 +126,15 @@ def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console
                 samples: int, interval: float, timeout: float, duration: float | None,
                 console_log: str | None) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    console.print(f"Мониторинг → [bold]{out_path}[/]. Шлюз: {targets.gateway or 'не найден'}; "
-                  f"POP: {', '.join(targets.pops)}; опорные: {', '.join(targets.anchors)}. Ctrl+C — стоп.")
+    if targets.gateway and targets.gateway.endswith(".1"):
+        lan_note = f"локалка [bold]{targets.gateway}[/] — пинг раз в секунду, потери за каждую минуту"
+    elif targets.gateway:
+        lan_note = f"шлюз [bold]{targets.gateway}[/] (x.x.x.1 не ответил) — пинг раз в секунду"
+    else:
+        lan_note = "локалка не найдена (нет x.x.x.1 и приватного первого хопа)"
+    pops = ", ".join(targets.pops) or "—"
+    anchors = ", ".join(targets.anchors) or "—"
+    console.print(f"Мониторинг → [bold]{out_path}[/]. {lan_note}. POP: {pops}; опорные: {anchors}. Ctrl+C — стоп.")
     seen: set[str] = set()
     if console_log:
         _session_records(console_log, seen)
@@ -89,7 +142,7 @@ def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console
     with out_path.open("a", encoding="utf-8") as f:
         while True:
             t0 = time.time()
-            rec = _sample(pinger, targets, samples, interval, timeout)
+            rec = _sample(pinger, targets, samples, interval, timeout, every)
             if console_log:
                 rec["sessions"] = _session_records(console_log, seen)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -100,17 +153,25 @@ def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console
             time.sleep(max(0.0, every - (time.time() - t0)))
 
 
-def _cell(d: dict | None) -> str:
+def _cell(d: dict | None, digits: int = 0) -> str:
     if not d or d.get("median") is None:
         return "[red]нет ответа[/]"
     loss = d["loss_pct"]
     c = "green" if loss < 0.5 else ("yellow" if loss < 2 else "red")
-    return f"{d['median']:.0f}мс [{c}]{loss:.0f}%[/]"
+    return f"{d['median']:.0f}мс [{c}]{loss:.{digits}f}%[/]"
 
 
 def _live_line(rec: dict) -> str:
     ts = time.strftime("%H:%M:%S", time.localtime(rec["ts"]))
-    parts = [f"[grey62]{ts}[/]", f"шлюз {_cell(rec['gateway'])}" if rec.get("gateway") else ""]
+    gw = ""
+    if rec.get("gateway"):
+        window = rec.get("lan_window_s")
+        span = f" за {window:.0f}с" if window else ""
+        sent = rec["gateway"].get("sent")
+        got = rec["gateway"].get("received")
+        pkts = f" {got}/{sent}" if sent else ""
+        gw = f"локалка {_cell(rec['gateway'], 1)}{pkts}{span}"
+    parts = [f"[grey62]{ts}[/]", gw]
     parts += [f"{n.split()[0]} {_cell(d)}" for n, d in rec["anchors"].items()]
     parts += [f"[magenta]{c}[/] {_cell(d)}" for c, d in rec["pops"].items()]
     for s in rec.get("sessions") or []:
@@ -129,6 +190,7 @@ class HourStats:
     valve_path: int = 0
     pop_median: list[float] = field(default_factory=list)
     anchor_median: list[float] = field(default_factory=list)
+    gw_loss: list[float] = field(default_factory=list)
 
 
 def _bad(d: dict | None, baseline: float | None, loss_thr: float, spread_thr: float, rise_thr: float) -> bool:
@@ -185,7 +247,38 @@ def classify_records(records: list[dict]) -> tuple[dict[str, HourStats], dict[st
             h.pop_median.append(min(pm))
         if am:
             h.anchor_median.append(statistics.median(am))
+        if r.get("gateway") and r["gateway"].get("loss_pct") is not None:
+            h.gw_loss.append(r["gateway"]["loss_pct"])
     return dict(hours), totals, base
+
+
+def lan_loss_summary(records: list[dict]) -> dict:
+    """Per-minute loss to the LAN gateway. `rows` are the minutes with loss ≥ 1%."""
+    rows = []
+    for r in records:
+        g = r.get("gateway")
+        if not g or g.get("loss_pct") is None:
+            continue
+        rows.append({
+            "ts": r.get("ts"),
+            "target": g.get("target"),
+            "loss_pct": g["loss_pct"],
+            "sent": g.get("sent"),
+            "received": g.get("received"),
+            "median": g.get("median"),
+            "jitter": g.get("jitter"),
+        })
+    if not rows:
+        return {"minutes": 0, "lossy": 0, "max": None, "median": None, "rows": []}
+    losses = [x["loss_pct"] for x in rows]
+    lossy = [x for x in rows if x["loss_pct"] >= 1]
+    return {
+        "minutes": len(rows),
+        "lossy": len(lossy),
+        "max": max(losses),
+        "median": statistics.median(losses),
+        "rows": lossy,
+    }
 
 
 def analyze_file(path: Path, console: Console) -> dict:
@@ -202,8 +295,8 @@ def analyze_file(path: Path, console: Console) -> dict:
         return {}
     hours, totals, base = classify_records(records)
     t = Table(title=f"Мониторинг {path.name}: {totals['samples']} замеров", title_justify="left", expand=True)
-    for col in ("Час", "Замеров", "Лучший POP, мс", "Опорные, мс", "Сеть клуба", "Провайдер (всё)",
-                "Только путь к Valve"):
+    for col in ("Час", "Замеров", "Локалка, потери", "Лучший POP, мс", "Опорные, мс", "Сеть клуба",
+                "Провайдер (всё)", "Только путь к Valve"):
         t.add_column(col, justify="left" if col == "Час" else "right")
     for hour in sorted(hours):
         h = hours[hour]
@@ -212,11 +305,42 @@ def analyze_file(path: Path, console: Console) -> dict:
             v = 100 * n / h.samples
             return Text(f"{v:.0f}%", style="green" if v < 5 else ("yellow" if v < 20 else "red"))
 
-        t.add_row(hour, str(h.samples),
+        if h.gw_loss:
+            med_loss = statistics.median(h.gw_loss)
+            loss_cell = Text(f"{med_loss:.1f}%", style="green" if med_loss < 0.5 else (
+                "yellow" if med_loss < 2 else "red"))
+        else:
+            loss_cell = Text("—")
+        t.add_row(hour, str(h.samples), loss_cell,
                   f"{statistics.median(h.pop_median):.0f}" if h.pop_median else "—",
                   f"{statistics.median(h.anchor_median):.0f}" if h.anchor_median else "—",
                   pct(h.lan), pct(h.isp), pct(h.valve_path))
     console.print(t)
+
+    lan = lan_loss_summary(records)
+    if lan["minutes"]:
+        console.print(
+            f"Локалка: {lan['lossy']} из {lan['minutes']} минут с потерями ≥ 1% "
+            f"(медиана {lan['median']:.1f}%, макс {lan['max']:.1f}%)."
+        )
+        shown = lan["rows"][:40]
+        if shown:
+            lt = Table(title="Минуты, где до локалки были потери", title_justify="left")
+            for col in ("Время", "IP", "потери", "пришло/ушло", "медиана", "джиттер"):
+                lt.add_column(col, justify="left" if col in ("Время", "IP") else "right")
+            for row in shown:
+                loss = row["loss_pct"]
+                lt.add_row(
+                    time.strftime("%Y-%m-%d %H:%M", time.localtime(row["ts"])) if row["ts"] else "—",
+                    str(row["target"] or "—"),
+                    Text(f"{loss:.1f}%", style="yellow" if loss < 2 else "red"),
+                    f"{row['received']}/{row['sent']}" if row["sent"] else "—",
+                    f"{row['median']:.1f}" if row["median"] is not None else "—",
+                    f"{row['jitter']:.1f}" if row["jitter"] is not None else "—",
+                )
+            if len(lan["rows"]) > len(shown):
+                lt.caption = f"Показаны первые {len(shown)} из {len(lan['rows'])}"
+            console.print(lt)
 
     sessions = [s for r in records for s in r.get("sessions") or []]
     n = totals["samples"]
