@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import statistics
 import time
 from pathlib import Path
 
@@ -115,10 +116,19 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
             txt.append("  ")
         console.print(txt)
 
+    if data.gateway and data.gateway.stats:
+        st = data.gateway.stats
+        where = "локалка" if (data.gateway.ip or "").endswith(".1") else "шлюз"
+        console.print(Text.from_markup(
+            f"{where.capitalize()} [bold]{data.gateway.ip}[/]: потери [{_loss_style(st.loss_pct)}]{st.loss_pct:.1f}%[/] "
+            f"({st.received}/{st.sent}), медиана {_n(st.median, 1)} мс, p95 {_n(st.p95, 1)}, "
+            f"джиттер {_n(st.jitter, 1)}, max {_n(st.max, 1)}"
+        ))
+
     wide = console.width >= 118
-    cols = ["POP", "Город", "км", "норма", "min", "мед", "p95", "джит", "потери", "UDP", "Steam", "лишн"]
+    cols = ["POP", "Город", "км", "норма", "min", "мед", "p95", "max", "джит", "потери", "релеи", "UDP", "Steam", "лишн"]
     if not wide:
-        cols = [c for c in cols if c not in ("Город", "p95", "Steam")]
+        cols = [c for c in cols if c not in ("Город", "p95", "max", "Steam", "релеи")]
     t = Table(title="POP'ы Steam Datagram Relay (ICMP до лучшего релея, мс)", title_justify="left",
               pad_edge=False, padding=(0, 1))
     for col in cols:
@@ -140,28 +150,36 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
             "мед": _n(st.median if alive else None, 1),
             "p95": _n(st.p95 if alive else None, 1),
             "джит": _n(st.jitter if alive else None, 1),
-            "потери": Text(f"{st.loss_pct:.1f}%" if st else "—",
-                           style=_loss_style(st.loss_pct) if st and alive else "grey50"),
+            "max": _n(st.max if alive else None, 1),
+            "потери": Text(
+                f"{st.loss_pct:.1f}% {st.received}/{st.sent}" if st else "—",
+                style=_loss_style(st.loss_pct) if st and alive else "grey50",
+            ),
+            "релеи": f"{p.relays_alive}/{p.relays_total}",
             "UDP": _n(p.steam_direct),
             "Steam": route,
             "лишн": Text(_n(excess), style=ex_style),
         }
         t.add_row(*(cells[c] for c in cols))
     console.print(t)
-    console.print(Text("* — быстрый замер (мало пакетов). «норма» — что даёт приличный провайдер на таком "
-                       "расстоянии; «лишн» = min − норма. UDP — пинг, который намерил сам Steam; "
-                       "Steam — его лучший маршрут до POP (напрямую или через другой релей).", style="grey50"))
+    console.print(Text("* — быстрый замер (мало пакетов), «релеи» тогда 0/N или 1/N. «норма» — что даёт приличный "
+                       "провайдер на таком расстоянии; «лишн» = min − норма. Потери — процент и сколько ответов "
+                       "из отправленных. UDP — пинг, который намерил сам Steam; Steam — его лучший маршрут до POP.",
+                       style="grey50"))
 
     t = Table(title="Опорные узлы", title_justify="left")
-    for col in ("Узел", "IP", "min", "медиана", "p95", "джиттер", "потери"):
+    for col in ("Узел", "IP", "min", "медиана", "p95", "max", "джиттер", "потери", "пакеты"):
         t.add_column(col, justify="left" if col in ("Узел", "IP") else "right")
     rows: list[tuple[str, ProbeStats]] = []
     if data.gateway and data.gateway.stats:
-        rows.append(("Роутер клуба", data.gateway.stats))
+        label = "Локалка" if (data.gateway.ip or "").endswith(".1") else "Роутер клуба"
+        rows.append((label, data.gateway.stats))
     rows += list(data.anchors.items())
     for name, st in rows:
-        t.add_row(name, st.target, _n(st.min, 1), _n(st.median, 1), _n(st.p95, 1), _n(st.jitter, 1),
-                  Text(f"{st.loss_pct:.1f}%", style=_loss_style(st.loss_pct) if st.alive else "red"))
+        t.add_row(name, st.target, _n(st.min, 1), _n(st.median, 1), _n(st.p95, 1), _n(st.max, 1),
+                  _n(st.jitter, 1),
+                  Text(f"{st.loss_pct:.1f}%", style=_loss_style(st.loss_pct) if st.alive else "red"),
+                  f"{st.received}/{st.sent}")
     console.print(t)
 
     if verdict.sessions:
@@ -276,12 +294,17 @@ h2{font-size:16px;margin:32px 0 10px;color:#cbd5e1}
 .sev{font-size:12px;color:var(--c);font-weight:600}
 .table-wrap{overflow-x:auto;border-radius:10px;border:1px solid #1f2937}
 table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
-th,td{padding:7px 10px;border-bottom:1px solid #1f2937;text-align:right;white-space:nowrap}
+th,td{padding:6px 8px;border-bottom:1px solid #1f2937;text-align:right;white-space:nowrap}
 th{background:#111827;color:#94a3b8;font-weight:600}
 td.l,th.l{text-align:left}
 tr:last-child td{border-bottom:none}
 .good{color:#22c55e}.warn{color:#eab308}.bad{color:#ef4444}
 .seg-lan{color:#e6b422}.seg-isp{color:#ef4444}.seg-transit{color:#f97316}.seg-valve{color:#c084fc}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:16px 0 4px}
+.card{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:12px 14px}
+.card .k{color:#94a3b8;font-size:12px}
+.card .v{font-size:22px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.card .s{color:#94a3b8;font-size:12px;margin-top:2px}
 .bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:8px 0 4px}
 .bar div{display:flex;align-items:center;justify-content:center;font-size:11px;color:#0b0f17;font-weight:600;min-width:2px}
 ul{padding-left:20px}
@@ -302,6 +325,67 @@ def _cls_loss(loss: float | None) -> str:
     return "good" if loss < 0.5 else ("warn" if loss < 2 else "bad")
 
 
+def _loss_html(st: ProbeStats | None, alive: bool = True) -> str:
+    if not st:
+        return "—"
+    cls = _cls_loss(st.loss_pct if alive else 100.0)
+    return f"<span class='{cls}'>{st.loss_pct:.1f}%</span> <span class='muted'>{st.received}/{st.sent}</span>"
+
+
+def _dur(data: CheckData) -> str:
+    secs = max(0.0, data.finished - data.started)
+    if secs < 0.1:
+        return "<0.1 с"
+    return f"{secs:.1f} с" if secs < 10 else f"{secs:.0f} с"
+
+
+def _median(vals: list[float]) -> float | None:
+    return statistics.median(vals) if vals else None
+
+
+def _summary_cards(data: CheckData) -> str:
+    cards: list[str] = []
+    gw = data.gateway.stats if data.gateway and data.gateway.stats else None
+    if gw and data.gateway:
+        kind = "Локалка" if data.gateway.ip.endswith(".1") else "Шлюз"
+        cards.append(
+            f"<div class='card'><div class='k'>{kind} · {_e(data.gateway.ip)}</div>"
+            f"<div class='v {_cls_loss(gw.loss_pct)}'>{gw.loss_pct:.1f}%</div>"
+            f"<div class='s'>медиана {_n(gw.median, 1)} мс · p95 {_n(gw.p95, 1)} · джиттер {_n(gw.jitter, 1)} · "
+            f"max {_n(gw.max, 1)} · {gw.received}/{gw.sent}</div></div>"
+        )
+    else:
+        cards.append("<div class='card'><div class='k'>Локалка · x.x.x.1</div>"
+                     "<div class='v muted'>—</div><div class='s'>шлюз не ответил или не найден</div></div>")
+    best = data.alive_pops()[:1]
+    if best:
+        p = best[0]
+        ex = p.excess_ms
+        ex_cls = "" if ex is None else ("good" if ex < 15 else ("warn" if ex < 30 else "bad"))
+        cards.append(
+            f"<div class='card'><div class='k'>Лучший POP · {_e(p.code)}</div>"
+            f"<div class='v'>{_n(p.stats.median, 0)} мс</div>"
+            f"<div class='s'>min {_n(p.stats.min, 1)} · лишнее <span class='{ex_cls}'>{_n(ex)}</span> · "
+            f"норма {_n(p.reasonable_ms)} · {_n(p.distance_km)} км · релеев {p.relays_alive}/{p.relays_total}</div></div>"
+        )
+    alive_a = [s for s in data.anchors.values() if s.alive and s.median is not None]
+    if alive_a:
+        loss = _median([s.loss_pct for s in alive_a]) or 0.0
+        med = _median([s.median for s in alive_a if s.median is not None])
+        cards.append(
+            f"<div class='card'><div class='k'>Опорные узлы · {len(alive_a)}/{len(data.anchors)}</div>"
+            f"<div class='v {_cls_loss(loss)}'>{loss:.1f}%</div>"
+            f"<div class='s'>медиана задержки {_n(med, 1)} мс по ответившим узлам</div></div>"
+        )
+    if data.finished and data.started:
+        cards.append(
+            f"<div class='card'><div class='k'>Замер</div>"
+            f"<div class='v'>{_dur(data)}</div>"
+            f"<div class='s'>{data.options.samples} пакетов на POP · ICMP {_e(data.pinger)}</div></div>"
+        )
+    return "<div class='cards'>" + "".join(cards) + "</div>"
+
+
 def _table(headers: list[str], rows: list[list[str]], left: set[int]) -> str:
     th = "".join(f'<th class="{"l" if i in left else ""}">{_e(h)}</th>' for i, h in enumerate(headers))
     body = "".join(
@@ -319,7 +403,8 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
         f"<title>SDR Doctor — {_e(verdict.headline)}</title><style>{_CSS}</style></head><body><main>",
         "<h1>SDR Doctor — кто виноват в пинге CS2</h1>",
-        f"<div class='muted'>{_e(when)} · {_e(_client_line(data))}</div>",
+        f"<div class='muted'>{_e(when)} · замер {_dur(data)} · {_e(_client_line(data))}</div>",
+        _summary_cards(data),
         f"<section class='verdict' style='--c:{color}'><h3>{_e(verdict.headline)}</h3>",
         f"<div>{_e(verdict.summary)}</div>",
         "<div class='scores'>",
@@ -344,8 +429,9 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         total = sum(ms for _, ms in parts) or 1
         out.append(f"<h2>Где набегает задержка до {_e(tr.label)}</h2><div class='bar'>")
         for seg, ms in parts:
+            label = f"{ms:.0f}" if ms / total >= 0.12 else ""
             out.append(f"<div style='width:{ms / total * 100:.1f}%;background:{_SEG_HEX.get(seg)}' "
-                       f"title='{_e(SEGMENT_NAMES.get(seg))}'>{ms:.0f}</div>")
+                       f"title='{_e(SEGMENT_NAMES.get(seg))}: {ms:.1f} мс'>{label}</div>")
         out.append("</div><div class='muted'>" + " · ".join(
             f"<span class='seg-{seg}'>{_e(SEGMENT_NAMES.get(seg))}: {ms:.1f} мс</span>" for seg, ms in parts
         ) + "</div>")
@@ -364,28 +450,36 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         ex = p.excess_ms
         ex_cls = "" if ex is None else ("good" if ex < 15 else ("warn" if ex < 30 else "bad"))
         route = "—" if p.steam_total is None else f"{p.steam_total} " + (f"через {p.steam_via}" if p.steam_via else "напрямую")
+        city = f"<span title=\"{_e(p.desc)}\">{_e(_short_city(p.desc))}</span>"
         rows.append([
-            _e(p.code + ("" if p.deep else "*")), _e(p.desc), _n(p.distance_km), _n(p.reasonable_ms),
+            _e(p.code + ("" if p.deep else "*")), city, _n(p.distance_km), _n(p.reasonable_ms),
+            f"<span class='{ex_cls}'>{_n(ex)}</span>",
             _n(st.min if alive else None, 1), _n(st.median if alive else None, 1), _n(st.p95 if alive else None, 1),
-            _n(st.jitter if alive else None, 1),
-            f"<span class='{_cls_loss(st.loss_pct if st and alive else None)}'>{st.loss_pct:.1f}%</span>" if st else "—",
-            _e(p.best_relay), _n(p.steam_direct), _e(route), f"<span class='{ex_cls}'>{_n(ex)}</span>",
+            _n(st.max if alive else None, 1), _n(st.jitter if alive else None, 1),
+            _loss_html(st, alive),
+            f"{p.relays_alive}/{p.relays_total}",
+            _e(p.best_relay), _n(p.steam_direct), _e(route),
         ])
     out.append("<h2>POP'ы Steam Datagram Relay</h2>")
-    out.append(_table(["POP", "Город", "км", "норма", "min", "медиана", "p95", "джиттер", "потери", "лучший релей",
-                       "Steam UDP", "Steam маршрут", "лишнее"], rows, {0, 1, 9, 11}))
-    out.append("<div class='muted'>* — быстрый замер. «норма» — задержка приличного провайдера на таком расстоянии; "
-               "«лишнее» = min − норма.</div>")
+    out.append(_table(["POP", "Город", "км", "норма", "лишнее", "min", "медиана", "p95", "max", "джиттер", "потери",
+                       "релеи", "лучший релей", "Steam UDP", "Steam маршрут"], rows, {0, 1, 12, 14}))
+    out.append("<div class='muted'>* — быстрый замер одного релея, колонка «релеи» тогда 0/N или 1/N. "
+               "«норма» — задержка приличного провайдера на таком расстоянии; «лишнее» = min − норма. "
+               "В «потерях» второе число — сколько ответов пришло из отправленных.</div>")
 
     arows = []
     if data.gateway and data.gateway.stats:
-        arows.append(("Роутер клуба", data.gateway.stats))
+        label = "Локалка (x.x.x.1)" if data.gateway.ip.endswith(".1") else "Роутер клуба"
+        arows.append((label, data.gateway.stats))
     arows += list(data.anchors.items())
     out.append("<h2>Опорные узлы</h2>")
-    out.append(_table(["Узел", "IP", "min", "медиана", "p95", "джиттер", "потери"], [
-        [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.jitter, 1),
-         f"<span class='{_cls_loss(s.loss_pct)}'>{s.loss_pct:.1f}%</span>"] for n, s in arows
+    out.append(_table(["Узел", "IP", "min", "медиана", "p95", "max", "джиттер", "потери", "пакеты"], [
+        [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.max, 1), _n(s.jitter, 1),
+         _loss_html(s, s.alive), f"{s.received}/{s.sent}"] for n, s in arows
     ], {0, 1}))
+    out.append("<div class='muted'>Локалка — ping до x.x.x.1, обычный адрес роутера клуба. "
+               "`sdr-doctor monitor` растягивает этот пинг на всю минуту: в отчёте мониторинга потери "
+               "уже за минуту, а не за короткую пачку.</div>")
 
     for tr in data.traces:
         out.append(f"<h2>Трассировка: {_e(tr.label)} → {_e(tr.target)}</h2>")

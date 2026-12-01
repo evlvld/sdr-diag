@@ -36,5 +36,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/sdr-doctor.exe
+          files: |
+            dist/sdr-doctor.exe
+            scripts/mikrotik-loss.rsc
           generate_release_notes: true
