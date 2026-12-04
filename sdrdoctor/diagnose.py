@@ -107,8 +107,10 @@ def _check_lan(data: CheckData, out: list[Finding]) -> None:
                            "нагрузку на роутер.", ev))
     if (st.spread or 0) >= 15 or (st.jitter or 0) >= 4:
         sev = 3 if (st.spread or 0) >= 30 or (st.jitter or 0) >= 8 else 2
-        out.append(Finding("lan", sev, "Пинг до роутера скачет",
+        title = "Высокий джиттер до роутера" if (st.jitter or 0) >= 4 else "Пинг до роутера скачет"
+        out.append(Finding("lan", sev, title,
                            f"До {where}: мин {st.min:.1f} мс, p95 {st.p95:.1f} мс, джиттер {st.jitter:.1f} мс. "
+                           "Джиттер на локальном участке виден в игре как рывки при нормальном среднем пинге. "
                            "Обычно это перегруженный роутер, bufferbloat (кто-то качает) или Wi-Fi.", ev))
     elif (st.median or 0) >= 5:
         out.append(Finding("lan", 1, "Высокий пинг до роутера",
@@ -130,7 +132,7 @@ def _check_anchors(data: CheckData, out: list[Finding]) -> None:
     gw = data.gateway.stats if data.gateway and data.gateway.stats and data.gateway.stats.alive else None
     gw_loss = gw.loss_pct if gw else 0.0
     gw_spread = (gw.spread or 0.0) if gw else 0.0
-    gw_unstable = gw_spread >= 15 or gw_loss >= 1
+    gw_unstable = gw_spread >= 15 or gw_loss >= 1 or ((gw.jitter or 0) if gw else 0) >= 4
     ev = {name: s.to_dict() for name, s in data.anchors.items()}
     anchor_trace = data.traces[0] if data.traces else None
     where = ""
@@ -149,6 +151,15 @@ def _check_anchors(data: CheckData, out: list[Finding]) -> None:
         out.append(Finding("isp", 2 if spread >= 25 else 1, "Нестабильный канал провайдера",
                            f"До нейтральных узлов пинг выскакивает на {spread:.0f} мс выше минимума (p95−min), "
                            f"до роутера — на {gw_spread:.0f} мс. Канал перегружен или плохая линия.", ev))
+    anchor_jitter = statistics.median([s.jitter or 0 for s in alive])
+    gw_jitter = (gw.jitter or 0.0) if gw else 0.0
+    if anchor_jitter >= 8 and gw_jitter < anchor_jitter / 2:
+        out.append(Finding(
+            "isp", 3 if anchor_jitter >= 15 else 2, "Высокий джиттер на канале провайдера",
+            f"Джиттер до нейтральных узлов {anchor_jitter:.1f} мс, до роутера {gw_jitter:.1f} мс. "
+            "Средний пинг при этом может выглядеть нормально: скачет интервал между пакетами.",
+            ev,
+        ))
 
 
 # --------------------------------------------------------------------------- path to Valve
@@ -207,6 +218,17 @@ def _check_pops(data: CheckData, out: list[Finding]) -> None:
         out.append(Finding(blame, 2, "Пинг до релеев Valve скачет, а до остального интернета — нет",
                            f"{rows}; до нейтральных узлов {anchor_spread:.0f} мс.",
                            {p.code: p.stats.to_dict() for p in shaky}))
+
+    pop_jitter = statistics.median([p.stats.jitter or 0 for p in top])
+    anchor_jitter = statistics.median([s.jitter or 0 for s in anchors_alive]) if anchors_alive else 0.0
+    if pop_jitter >= 8 and anchor_jitter < 4:
+        rows = ", ".join(f"{p.code} {p.stats.jitter:.1f} мс" for p in top if p.stats.jitter is not None)
+        out.append(Finding(
+            "isp", 3 if pop_jitter >= 15 else 2, "Высокий джиттер на пути к Valve",
+            f"Джиттер до ближайших релеев {pop_jitter:.1f} мс ({rows}), до нейтральных узлов {anchor_jitter:.1f} мс. "
+            "Игровой пинг будет дёргаться, даже если медиана выглядит приемлемо.",
+            {p.code: p.stats.to_dict() for p in top},
+        ))
 
 
 # --------------------------------------------------------------------------- Steam's own view

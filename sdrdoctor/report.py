@@ -33,6 +33,14 @@ def _loss_style(loss: float) -> str:
     return "green" if loss < 0.5 else ("yellow" if loss < 2 else "red")
 
 
+def _jitter_style(jitter: float | None, lan: bool = False) -> str:
+    if jitter is None:
+        return "grey50"
+    if lan:
+        return "green" if jitter < 1 else ("yellow" if jitter < 4 else "red")
+    return "green" if jitter < 3 else ("yellow" if jitter < 8 else "red")
+
+
 def _short_city(desc: str) -> str:
     return desc.split(" (")[0].replace("Datapacket ", "DP ").replace("Alibaba Cloud ", "")
 
@@ -122,7 +130,7 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         console.print(Text.from_markup(
             f"{where.capitalize()} [bold]{data.gateway.ip}[/]: потери [{_loss_style(st.loss_pct)}]{st.loss_pct:.1f}%[/] "
             f"({st.received}/{st.sent}), медиана {_n(st.median, 1)} мс, p95 {_n(st.p95, 1)}, "
-            f"джиттер {_n(st.jitter, 1)}, max {_n(st.max, 1)}"
+            f"джиттер [{_jitter_style(st.jitter, lan=True)}]{_n(st.jitter, 1)} мс[/], max {_n(st.max, 1)}"
         ))
 
     wide = console.width >= 118
@@ -149,7 +157,7 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
             "min": _n(st.min if alive else None, 1),
             "мед": _n(st.median if alive else None, 1),
             "p95": _n(st.p95 if alive else None, 1),
-            "джит": _n(st.jitter if alive else None, 1),
+            "джит": Text(_n(st.jitter if alive else None, 1), style=_jitter_style(st.jitter if alive else None)),
             "max": _n(st.max if alive else None, 1),
             "потери": Text(
                 f"{st.loss_pct:.1f}% {st.received}/{st.sent}" if st else "—",
@@ -163,8 +171,9 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         t.add_row(*(cells[c] for c in cols))
     console.print(t)
     console.print(Text("* — быстрый замер (мало пакетов), «релеи» тогда 0/N или 1/N. «норма» — что даёт приличный "
-                       "провайдер на таком расстоянии; «лишн» = min − норма. Потери — процент и сколько ответов "
-                       "из отправленных. UDP — пинг, который намерил сам Steam; Steam — его лучший маршрут до POP.",
+                       "провайдер на таком расстоянии; «лишн» = min − норма. Джиттер — среднее изменение задержки "
+                       "между соседними ответами: зелёный спокойно, жёлтый заметно, красный уже ломает игру. "
+                       "UDP — пинг, который намерил сам Steam.",
                        style="grey50"))
 
     t = Table(title="Опорные узлы", title_justify="left")
@@ -176,8 +185,9 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         rows.append((label, data.gateway.stats))
     rows += list(data.anchors.items())
     for name, st in rows:
+        lan = name == "Локалка"
         t.add_row(name, st.target, _n(st.min, 1), _n(st.median, 1), _n(st.p95, 1), _n(st.max, 1),
-                  _n(st.jitter, 1),
+                  Text(_n(st.jitter, 1), style=_jitter_style(st.jitter, lan=lan)),
                   Text(f"{st.loss_pct:.1f}%", style=_loss_style(st.loss_pct) if st.alive else "red"),
                   f"{st.received}/{st.sent}")
     console.print(t)
@@ -325,6 +335,20 @@ def _cls_loss(loss: float | None) -> str:
     return "good" if loss < 0.5 else ("warn" if loss < 2 else "bad")
 
 
+def _cls_jitter(jitter: float | None, lan: bool = False) -> str:
+    if jitter is None:
+        return ""
+    if lan:
+        return "good" if jitter < 1 else ("warn" if jitter < 4 else "bad")
+    return "good" if jitter < 3 else ("warn" if jitter < 8 else "bad")
+
+
+def _jitter_html(jitter: float | None, lan: bool = False) -> str:
+    if jitter is None:
+        return "—"
+    return f"<span class='{_cls_jitter(jitter, lan)}'>{jitter:.1f}</span>"
+
+
 def _loss_html(st: ProbeStats | None, alive: bool = True) -> str:
     if not st:
         return "—"
@@ -351,7 +375,8 @@ def _summary_cards(data: CheckData) -> str:
         cards.append(
             f"<div class='card'><div class='k'>{kind} · {_e(data.gateway.ip)}</div>"
             f"<div class='v {_cls_loss(gw.loss_pct)}'>{gw.loss_pct:.1f}%</div>"
-            f"<div class='s'>медиана {_n(gw.median, 1)} мс · p95 {_n(gw.p95, 1)} · джиттер {_n(gw.jitter, 1)} · "
+            f"<div class='s'>медиана {_n(gw.median, 1)} мс · p95 {_n(gw.p95, 1)} · "
+            f"джиттер <span class='{_cls_jitter(gw.jitter, True)}'>{_n(gw.jitter, 1)}</span> · "
             f"max {_n(gw.max, 1)} · {gw.received}/{gw.sent}</div></div>"
         )
     else:
@@ -367,6 +392,24 @@ def _summary_cards(data: CheckData) -> str:
             f"<div class='v'>{_n(p.stats.median, 0)} мс</div>"
             f"<div class='s'>min {_n(p.stats.min, 1)} · лишнее <span class='{ex_cls}'>{_n(ex)}</span> · "
             f"норма {_n(p.reasonable_ms)} · {_n(p.distance_km)} км · релеев {p.relays_alive}/{p.relays_total}</div></div>"
+        )
+    jitters = []
+    if gw and gw.jitter is not None:
+        jitters.append(("локалка", gw.jitter, True))
+    if best and best[0].stats.jitter is not None:
+        jitters.append((f"POP {best[0].code}", best[0].stats.jitter, False))
+    anchor_js = [s.jitter for s in data.anchors.values() if s.alive and s.jitter is not None]
+    if anchor_js:
+        jitters.append(("опорные", statistics.median(anchor_js), False))
+    if jitters:
+        worst_name, worst_j, worst_lan = max(jitters, key=lambda x: x[1])
+        parts = " · ".join(
+            f"{name} <span class='{_cls_jitter(val, lan)}'>{val:.1f}</span>" for name, val, lan in jitters
+        )
+        cards.append(
+            f"<div class='card'><div class='k'>Джиттер · хуже всего { _e(worst_name) }</div>"
+            f"<div class='v {_cls_jitter(worst_j, worst_lan)}'>{worst_j:.1f} мс</div>"
+            f"<div class='s'>{parts} мс. Это скачки между пакетами, не средний пинг.</div></div>"
         )
     alive_a = [s for s in data.anchors.values() if s.alive and s.median is not None]
     if alive_a:
@@ -455,7 +498,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
             _e(p.code + ("" if p.deep else "*")), city, _n(p.distance_km), _n(p.reasonable_ms),
             f"<span class='{ex_cls}'>{_n(ex)}</span>",
             _n(st.min if alive else None, 1), _n(st.median if alive else None, 1), _n(st.p95 if alive else None, 1),
-            _n(st.max if alive else None, 1), _n(st.jitter if alive else None, 1),
+            _n(st.max if alive else None, 1), _jitter_html(st.jitter if alive else None),
             _loss_html(st, alive),
             f"{p.relays_alive}/{p.relays_total}",
             _e(p.best_relay), _n(p.steam_direct), _e(route),
@@ -474,7 +517,8 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
     arows += list(data.anchors.items())
     out.append("<h2>Опорные узлы</h2>")
     out.append(_table(["Узел", "IP", "min", "медиана", "p95", "max", "джиттер", "потери", "пакеты"], [
-        [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.max, 1), _n(s.jitter, 1),
+        [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.max, 1),
+         _jitter_html(s.jitter, lan=n.startswith("Локалка")),
          _loss_html(s, s.alive), f"{s.received}/{s.sent}"] for n, s in arows
     ], {0, 1}))
     out.append("<div class='muted'>Локалка — ping до x.x.x.1, обычный адрес шлюза. "
@@ -498,7 +542,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
                 f"<span class='seg-{h.segment}'>{_e(SEGMENT_NAMES.get(h.segment) if h.ip else '')}</span>",
                 f"<span class='{_cls_loss(st.loss_pct if st else None)}'>{st.loss_pct:.0f}%</span>" if st else "—",
                 _n(st.median if st and st.alive else None, 1), _n(st.p95 if st and st.alive else None, 1),
-                _n(st.jitter if st and st.alive else None, 1),
+                _jitter_html(st.jitter if st and st.alive else None),
             ])
         out.append(_table(["#", "IP", "Сеть", "Участок", "потери", "медиана", "p95", "джиттер"], trows, {1, 2, 3}))
 

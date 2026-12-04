@@ -158,7 +158,9 @@ def _cell(d: dict | None, digits: int = 0) -> str:
         return "[red]нет ответа[/]"
     loss = d["loss_pct"]
     c = "green" if loss < 0.5 else ("yellow" if loss < 2 else "red")
-    return f"{d['median']:.0f}мс [{c}]{loss:.{digits}f}%[/]"
+    jitter = d.get("jitter")
+    jpart = f" дж{jitter:.0f}" if jitter else ""
+    return f"{d['median']:.0f}мс{jpart} [{c}]{loss:.{digits}f}%[/]"
 
 
 def _live_line(rec: dict) -> str:
@@ -202,6 +204,9 @@ def _bad(d: dict | None, baseline: float | None, loss_thr: float, spread_thr: fl
     if st.loss_pct >= loss_thr:
         return True
     if st.spread is not None and st.spread >= spread_thr:
+        return True
+    jitter_thr = 4 if spread_thr <= 15 else 8
+    if st.jitter is not None and st.jitter >= jitter_thr:
         return True
     return baseline is not None and st.median - baseline >= rise_thr
 

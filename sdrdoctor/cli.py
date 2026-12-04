@@ -77,6 +77,36 @@ def _options(args) -> CheckOptions:
     )
 
 
+def _eta(seconds: float | None) -> str:
+    if seconds is None:
+        return "оценка времени…"
+    seconds = max(0, int(seconds + 0.5))
+    if seconds < 60:
+        return f"осталось ~{seconds} с"
+    minutes, rest = divmod(seconds, 60)
+    return f"осталось ~{minutes} мин {rest:02d} с"
+
+
+def _run_check_progress(run) -> object:
+    from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
+
+    with Progress(
+        TextColumn("{task.description}"),
+        BarColumn(bar_width=28),
+        TextColumn("{task.percentage:>5.0f}%"),
+        TextColumn("{task.fields[eta]}"),
+        TimeElapsedColumn(),
+        console=console,
+        transient=False,
+    ) as progress:
+        task_id = progress.add_task("Подготовка", total=100, eta="оценка времени…")
+
+        def on_progress(message: str, percent: float, eta: float | None) -> None:
+            progress.update(task_id, description=message[:64], completed=percent, eta=_eta(eta))
+
+        return run(on_progress)
+
+
 def _finish(data, verdict, cfg, args) -> int:
     render_console(data, verdict, console, show_traces=not args.brief)
     if not args.no_save:
@@ -91,8 +121,10 @@ def cmd_check(args) -> int:
     steam, age = _load_steam(args)
     client = _client(args)
     resolver = NullResolver() if args.offline else RipeStatResolver()
-    with console.status("Подготовка…") as st:
-        data = run_check(pinger, cfg, _options(args), resolver, client, steam, age, status=st.update)
+    def go(on_progress):
+        return run_check(pinger, cfg, _options(args), resolver, client, steam, age, on_progress=on_progress)
+
+    data = _run_check_progress(go)
     verdict = diagnose(data, cfg)
     return _finish(data, verdict, cfg, args)
 
@@ -105,7 +137,11 @@ def cmd_demo(args) -> int:
     steam = parse_console_log(console_log(net), f"(симуляция: {SCENARIOS[args.scenario]})")
     args.interval = 0.0
     opts = _options(args)
-    data = run_check(SimPinger(net), cfg, opts, SimAsnResolver(net), CLIENT, steam, 60.0)
+
+    def go(on_progress):
+        return run_check(SimPinger(net), cfg, opts, SimAsnResolver(net), CLIENT, steam, 60.0, on_progress=on_progress)
+
+    data = _run_check_progress(go)
     verdict = diagnose(data, cfg)
     console.print(f"[bold cyan]ДЕМО[/] — сценарий «{args.scenario}»: {SCENARIOS[args.scenario]}. Сеть смоделирована.")
     return _finish(data, verdict, cfg, args)
@@ -212,9 +248,9 @@ def cmd_mikrotik(args) -> int:
     return 0
 
 
-def _common(p: argparse.ArgumentParser, samples: int = 30) -> None:
+def _common(p: argparse.ArgumentParser, samples: int = 60) -> None:
     p.add_argument("--samples", type=int, default=samples, help=f"пакетов на цель (по умолчанию {samples})")
-    p.add_argument("--interval", type=float, default=0.2, help="интервал между пакетами, с")
+    p.add_argument("--interval", type=float, default=0.5, help="интервал между пакетами, с")
     p.add_argument("--timeout", type=float, default=1.0, help="таймаут ответа, с")
     p.add_argument("--offline", action="store_true", help="не ходить в интернет за конфигом/ASN/геолокацией")
     p.add_argument("--anchor", action="append", metavar="ИМЯ=ХОСТ", help="свой опорный узел (можно несколько раз)")
@@ -263,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_log)
 
     p = sub.add_parser("monitor", help="долгий мониторинг в JSONL (запускайте на вечер)")
-    _common(p, samples=20)
+    _common(p, samples=40)
     p.add_argument("--every", type=float, default=60, help="период замеров, с; потери до локалки считаются за эту минуту")
     p.add_argument("--lan-only", action="store_true", help="только потери до локалки (ping x.x.x.1), раз в минуту")
     p.add_argument("--duration", type=float, help="сколько минут мониторить (по умолчанию — пока не остановят)")

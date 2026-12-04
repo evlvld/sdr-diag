@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -202,12 +203,15 @@ def get_pinger() -> Pinger:
     )
 
 
-def run_series(pinger: Pinger, addr: str, count: int, interval: float, timeout: float) -> ProbeStats:
+def run_series(pinger: Pinger, addr: str, count: int, interval: float, timeout: float,
+               tick: Callable[[], None] | None = None) -> ProbeStats:
     samples: list[float | None] = []
     for i in range(count):
         t0 = time.monotonic()
         e = pinger.echo(addr, timeout)
         samples.append(e.rtt if e.kind == "reply" else None)
+        if tick:
+            tick()
         if interval > 0 and i < count - 1:
             time.sleep(max(0.0, interval - (time.monotonic() - t0)))
     return ProbeStats.from_samples(addr, samples)
@@ -220,12 +224,13 @@ def probe_many(
     interval: float,
     timeout: float,
     workers: int = 48,
+    tick: Callable[[], None] | None = None,
 ) -> dict[str, ProbeStats]:
     uniq = list(dict.fromkeys(addrs))
     if not uniq:
         return {}
     with ThreadPoolExecutor(max_workers=min(workers, len(uniq))) as ex:
-        results = ex.map(lambda a: run_series(pinger, a, count, interval, timeout), uniq)
+        results = ex.map(lambda a: run_series(pinger, a, count, interval, timeout, tick), uniq)
         return dict(zip(uniq, results))
 
 

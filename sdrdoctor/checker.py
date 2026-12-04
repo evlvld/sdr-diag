@@ -1,6 +1,7 @@
 """Runs all measurements and collects them into CheckData."""
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -14,6 +15,51 @@ from sdrdoctor.stats import ProbeStats
 from sdrdoctor.steamlog import SteamLog
 from sdrdoctor.trace import Hop, TraceResult, trace
 
+class ProbeProgress:
+    """Monotonic bar: each stage fills its share, ETA is from elapsed wall time."""
+
+    _WEIGHTS = (("quick", 12), ("full", 38), ("trace", 28), ("gateway", 22))
+
+    def __init__(self, callback: Callable[[str, float, float | None], None] | None) -> None:
+        self._cb = callback
+        self._frac = {name: 0.0 for name, _ in self._WEIGHTS}
+        self._t0 = time.monotonic()
+        self._lock = threading.Lock()
+
+    def skip(self, stage: str) -> None:
+        self.report(stage, 1.0, "")
+
+    def report(self, stage: str, frac: float, message: str) -> None:
+        with self._lock:
+            self._frac[stage] = min(1.0, max(self._frac[stage], frac))
+            pct = self._percent()
+            eta = None
+            if pct >= 3:
+                elapsed = time.monotonic() - self._t0
+                eta = max(0.0, elapsed * (100.0 - pct) / pct)
+            if self._cb and message:
+                self._cb(message, pct, eta)
+
+    def ticker(self, stage: str, total: int, message: str) -> Callable[[], None]:
+        done = 0
+
+        def tick() -> None:
+            nonlocal done
+            with self._lock:
+                done += 1
+                current = done
+            if total <= 0:
+                return
+            if current == total or current % max(1, total // 30) == 0:
+                self.report(stage, current / total, message)
+
+        return tick
+
+    def _percent(self) -> float:
+        weight = sum(w for _, w in self._WEIGHTS)
+        return 100.0 * sum(self._frac[name] * w for name, w in self._WEIGHTS) / weight
+
+
 DEFAULT_ANCHORS = {
     "Cloudflare DNS": "1.1.1.1",
     "Google DNS": "8.8.8.8",
@@ -23,8 +69,8 @@ DEFAULT_ANCHORS = {
 
 @dataclass
 class CheckOptions:
-    samples: int = 30
-    interval: float = 0.2
+    samples: int = 60
+    interval: float = 0.5
     timeout: float = 1.0
     deep_pops: int = 6
     force_pops: list[str] = field(default_factory=list)
@@ -128,6 +174,7 @@ def run_check(
     steam: SteamLog | None,
     steam_log_age_s: float | None = None,
     status: Callable[[str], None] = lambda _m: None,
+    on_progress: Callable[[str, float, float | None], None] | None = None,
 ) -> CheckData:
     data = CheckData(
         started=time.time(),
@@ -139,6 +186,7 @@ def run_check(
         steam_log_age_s=steam_log_age_s,
         options=opts,
     )
+    bar = ProbeProgress(on_progress)
     for p in cfg.relay_pops():
         probe = PopProbe(p.code, p.desc, p.lat, p.lon, len(p.relays), geo_note=p.geo_note)
         if client and client.lat is not None and p.lat is not None:
@@ -154,8 +202,13 @@ def run_check(
 
     status("Быстрый замер всех POP'ов SDR и опорных узлов…")
     quick_targets = [cfg.pops[p.code].relays[0].ip for p in data.pops]
-    quick_n = max(4, opts.samples // 6)
-    quick = probe_many(pinger, quick_targets + list(opts.anchors.values()), quick_n, opts.interval, opts.timeout)
+    quick_n = max(8, opts.samples // 4)
+    quick_ips = quick_targets + list(opts.anchors.values())
+    quick_msg = "Быстрый замер POP'ов и опорных узлов"
+    quick = probe_many(
+        pinger, quick_ips, quick_n, opts.interval, opts.timeout,
+        tick=bar.ticker("quick", max(1, len(dict.fromkeys(quick_ips)) * quick_n), quick_msg),
+    )
     for p, ip in zip(data.pops, quick_targets):
         p.stats, p.best_relay = quick.get(ip), ip
         p.relays_alive = 1 if p.alive else 0
@@ -178,8 +231,12 @@ def run_check(
     deep = list(dict.fromkeys(deep))
 
     status(f"Подробный замер {len(deep)} ближайших POP'ов (все релеи, {opts.samples} пакетов) и опорных узлов…")
-    targets = [r.ip for code in deep for r in cfg.pops[code].relays]
-    full = probe_many(pinger, targets + list(opts.anchors.values()), opts.samples, opts.interval, opts.timeout)
+    targets = [r.ip for code in deep for r in cfg.pops[code].relays] + list(opts.anchors.values())
+    full_msg = f"Подробный замер, {opts.samples} пакетов, интервал {opts.interval:g} с"
+    full = probe_many(
+        pinger, targets, opts.samples, opts.interval, opts.timeout,
+        tick=bar.ticker("full", max(1, len(dict.fromkeys(targets)) * opts.samples), full_msg),
+    )
     for code in deep:
         p = data.pop(code)
         ips = [r.ip for r in cfg.pops[code].relays]
@@ -203,16 +260,36 @@ def run_check(
         for p in (alive_deep[: opts.trace_pops] + by_distance[:1]):
             trace_targets.append((p.best_relay, f"SDR {p.code} — {p.desc}"))
         seen: set[str] = set()
-        client_asn = client.asn if client else None
+        planned = []
         for ip, label in trace_targets:
             if ip in seen:
                 continue
             seen.add(ip)
+            planned.append((ip, label))
+        client_asn = client.asn if client else None
+        trace_n = max(20, opts.samples * 2 // 3)
+        if not planned:
+            bar.skip("trace")
+        for i, (ip, label) in enumerate(planned):
             status(f"Трассировка: {label}…")
+            msg = f"Трассировка {i + 1}/{len(planned)}: {label}"
+            # Hop count is unknown until the path is walked; 16 hops is enough to move the slice.
+            slice_total = 16 * trace_n
+
+            def tick(base: float = i / len(planned), span: float = 1 / len(planned),
+                     message: str = msg, total: int = slice_total, state: dict[str, int] = {"n": 0}) -> None:
+                state["n"] += 1
+                if state["n"] != total and state["n"] % max(1, total // 20) != 0:
+                    return
+                bar.report("trace", base + span * min(1.0, state["n"] / total), message)
+
             data.traces.append(
-                trace(pinger, ip, label, asn_resolver, client_asn, samples=max(10, opts.samples * 2 // 3),
-                      interval=opts.interval, timeout=opts.timeout)
+                trace(pinger, ip, label, asn_resolver, client_asn, samples=trace_n,
+                      interval=opts.interval, timeout=opts.timeout, tick=tick)
             )
+            bar.report("trace", (i + 1) / len(planned), msg)
+    else:
+        bar.skip("trace")
     # Локалка — ping до x.x.x.1 подсети этого ПК. Если .1 не отвечает, берём
     # первый приватный хоп трассировки (роутер иногда сидит на .254).
     # В симуляции сеть не настоящая, адрес машины не трогаем.
@@ -232,9 +309,17 @@ def run_check(
     if target:
         kind = "локалки" if target == lan_ip else "шлюза"
         status(f"Замер {kind} {target}…")
+        gw_n = max(opts.samples, 90)
+        gw_msg = f"Джиттер до {kind} {target}, {gw_n} пакетов"
         gw = Hop(ttl=1, ip=target, segment="lan")
-        gw.stats = run_series(pinger, target, opts.samples * 2, opts.interval / 2, opts.timeout)
+        gw.stats = run_series(
+            pinger, target, gw_n, opts.interval, opts.timeout,
+            tick=bar.ticker("gateway", gw_n, gw_msg),
+        )
         data.gateway = gw
+    else:
+        bar.skip("gateway")
+    bar.report("gateway", 1.0, "Готово")
 
     data.finished = time.time()
     return data
