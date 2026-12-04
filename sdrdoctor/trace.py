@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -224,13 +225,14 @@ def trace(
     interval: float = 0.2,
     timeout: float = 1.0,
     max_hops: int = 30,
+    tick: Callable[[], None] | None = None,
 ) -> TraceResult:
     ips, reached, method = discover_path(pinger, dest, max_hops=max_hops, timeout=timeout)
     hops = [Hop(ttl=i + 1, ip=ip) for i, ip in enumerate(ips)]
     targets = [h.ip for h in hops if h.ip]
     if dest not in targets:
         targets.append(dest)
-    stats = probe_many(pinger, targets, samples, interval, timeout)
+    stats = probe_many(pinger, targets, samples, interval, timeout, tick=tick)
     asns = asn_resolver.lookup_many([h.ip for h in hops if h.ip])
     for h in hops:
         if h.ip:

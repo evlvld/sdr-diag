@@ -14,7 +14,7 @@ from rich.table import Table
 from rich.text import Text
 
 from sdrdoctor.asn import is_private
-from sdrdoctor.config import SdrConfig
+from sdrdoctor.config import SdrConfig, is_china_pop
 from sdrdoctor.icmp import Pinger, probe_many, run_series
 from sdrdoctor.netinfo import lan_dot1
 from sdrdoctor.stats import ProbeStats
@@ -60,14 +60,17 @@ def pick_targets(pinger: Pinger, cfg: SdrConfig, anchors: dict[str, str], pops: 
     else:
         first = {p.code: p.relays[0].ip for p in cfg.relay_pops()}
         st = probe_many(pinger, list(first.values()), 3, 0, timeout)
-        ranked = sorted((c for c, ip in first.items() if st[ip].alive), key=lambda c: st[first[c]].median)
+        ranked = sorted(
+            (c for c, ip in first.items() if st[ip].alive and not is_china_pop(cfg.pop(c).desc)),
+            key=lambda c: st[first[c]].median,
+        )
         for c in ranked[:count]:
             chosen[c] = first[c]
     return MonitorTargets(gateway, anchors, chosen)
 
 
 def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, timeout: float,
-            window_s: float) -> dict:
+            window_s: float, payload_size: int = 32) -> dict:
     """Anchors and POPs are a short burst. Loss to the LAN (.1) is one ping per second for the minute."""
     others = list(t.anchors.values()) + list(t.pops.values())
     holder: dict[str, dict] = {}
@@ -76,7 +79,7 @@ def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, ti
     def burst() -> None:
         try:
             if others:
-                holder["st"] = probe_many(pinger, others, samples, interval, timeout)
+                holder["st"] = probe_many(pinger, others, samples, interval, timeout, payload_size=payload_size)
         except BaseException as exc:
             errors.append(exc)
 
@@ -88,10 +91,10 @@ def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, ti
         if others:
             th = threading.Thread(target=burst, daemon=True)
             th.start()
-            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0))
+            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0), payload_size=payload_size)
             th.join()
         else:
-            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0))
+            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0), payload_size=payload_size)
     else:
         burst()
     if errors:
@@ -124,7 +127,7 @@ def _session_records(path: str, seen: set[str]) -> list[dict]:
 
 def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console: Console, every: float,
                 samples: int, interval: float, timeout: float, duration: float | None,
-                console_log: str | None) -> None:
+                console_log: str | None, payload_size: int = 32) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if targets.gateway and targets.gateway.endswith(".1"):
         lan_note = f"локалка [bold]{targets.gateway}[/] — пинг раз в секунду, потери за каждую минуту"
@@ -142,7 +145,7 @@ def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console
     with out_path.open("a", encoding="utf-8") as f:
         while True:
             t0 = time.time()
-            rec = _sample(pinger, targets, samples, interval, timeout, every)
+            rec = _sample(pinger, targets, samples, interval, timeout, every, payload_size)
             if console_log:
                 rec["sessions"] = _session_records(console_log, seen)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -158,7 +161,9 @@ def _cell(d: dict | None, digits: int = 0) -> str:
         return "[red]нет ответа[/]"
     loss = d["loss_pct"]
     c = "green" if loss < 0.5 else ("yellow" if loss < 2 else "red")
-    return f"{d['median']:.0f}мс [{c}]{loss:.{digits}f}%[/]"
+    jitter = d.get("jitter")
+    jpart = f" дж{jitter:.0f}" if jitter else ""
+    return f"{d['median']:.0f}мс{jpart} [{c}]{loss:.{digits}f}%[/]"
 
 
 def _live_line(rec: dict) -> str:
@@ -202,6 +207,9 @@ def _bad(d: dict | None, baseline: float | None, loss_thr: float, spread_thr: fl
     if st.loss_pct >= loss_thr:
         return True
     if st.spread is not None and st.spread >= spread_thr:
+        return True
+    jitter_thr = 4 if spread_thr <= 15 else 8
+    if st.jitter is not None and st.jitter >= jitter_thr:
         return True
     return baseline is not None and st.median - baseline >= rise_thr
 

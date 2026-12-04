@@ -14,6 +14,7 @@ from rich.text import Text
 
 from sdrdoctor import __version__
 from sdrdoctor.checker import CheckData, PopProbe
+from sdrdoctor.config import is_china_pop
 from sdrdoctor.diagnose import BLAME_NAMES, Verdict
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.trace import SEGMENT_NAMES, TraceResult
@@ -33,13 +34,26 @@ def _loss_style(loss: float) -> str:
     return "green" if loss < 0.5 else ("yellow" if loss < 2 else "red")
 
 
+def _jitter_style(jitter: float | None, lan: bool = False) -> str:
+    if jitter is None:
+        return "grey50"
+    if lan:
+        return "green" if jitter < 1 else ("yellow" if jitter < 4 else "red")
+    return "green" if jitter < 3 else ("yellow" if jitter < 8 else "red")
+
+
 def _short_city(desc: str) -> str:
     return desc.split(" (")[0].replace("Datapacket ", "DP ").replace("Alibaba Cloud ", "")
 
 
 def _pops_for_table(data: CheckData, limit: int = 14) -> list[PopProbe]:
-    deep = [p for p in data.pops if p.deep]
-    rest = sorted((p for p in data.pops if p.alive and not p.deep), key=lambda p: p.stats.median)
+    # Китайские POP'ы измеряются, но в сводную таблицу не попадают: от Европы они далеко
+    # и забивают список строк, не добавляя вывода.
+    visible = [p for p in data.pops if not is_china_pop(p.desc)]
+    # Далекий по факту POP (Сеул из Красноярска: 235 мс при гео-норме 58) не занимает строки сводки.
+    visible = [p for p in visible if p.excess_ms is None or p.excess_ms < 80 or p.deep]
+    deep = [p for p in visible if p.deep]
+    rest = sorted((p for p in visible if p.alive and not p.deep), key=lambda p: p.stats.median)
     rows = sorted(deep, key=lambda p: (not p.alive, p.stats.median if p.alive else 1e9)) + rest
     return rows[:limit]
 
@@ -56,6 +70,26 @@ def _session_rows(verdict: Verdict) -> list[list[str]]:
             str(s.switches),
         ])
     return rows
+
+
+def geo_norm_note(data: CheckData) -> str | None:
+    """Expected Stockholm RTT from this IP's coordinates. It is not a fixed 40 ms."""
+    client = data.client
+    if client is None or client.lat is None:
+        return None
+    sto = data.pop("sto")
+    place = client.city or client.country or client.ip or "этой точки"
+    if sto is None or sto.reasonable_ms is None or sto.distance_km is None:
+        return f"Гео-норма считается от координат {place} отдельно для каждого POP."
+    return (f"Гео-норма от {place}: Стокгольм {sto.reasonable_ms:.0f} мс на {sto.distance_km:.0f} км. "
+            f"Для другой точки это другое число, не фиксированные 40 мс.")
+
+
+def logs_option(data: CheckData) -> str:
+    """Явная опция отчёта: удалось ли прочитать console.log CS2."""
+    if data.steam and (data.steam.path or data.steam.has_ping_data or data.steam.sessions):
+        return "Логи CS2: есть"
+    return "Логи CS2: нет"
 
 
 def _client_line(data: CheckData) -> str:
@@ -90,7 +124,9 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         Group(
             Text(verdict.headline, style=f"bold {style}"),
             Text(verdict.summary),
-            Text.from_markup(f"[grey62]Уверенность: {verdict.confidence}.  Баллы: {scores}[/]"),
+            Text.from_markup(
+                f"[grey62]Уверенность: {verdict.confidence}.  {logs_option(data)}.  Баллы: {scores}[/]"
+            ),
         ),
         title="ЗАКЛЮЧЕНИЕ", border_style=style, padding=(1, 2),
     ))
@@ -122,11 +158,11 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         console.print(Text.from_markup(
             f"{where.capitalize()} [bold]{data.gateway.ip}[/]: потери [{_loss_style(st.loss_pct)}]{st.loss_pct:.1f}%[/] "
             f"({st.received}/{st.sent}), медиана {_n(st.median, 1)} мс, p95 {_n(st.p95, 1)}, "
-            f"джиттер {_n(st.jitter, 1)}, max {_n(st.max, 1)}"
+            f"джиттер [{_jitter_style(st.jitter, lan=True)}]{_n(st.jitter, 1)} мс[/], max {_n(st.max, 1)}"
         ))
 
     wide = console.width >= 118
-    cols = ["POP", "Город", "км", "норма", "min", "мед", "p95", "max", "джит", "потери", "релеи", "UDP", "Steam", "лишн"]
+    cols = ["POP", "Город", "км", "гео", "min", "мед", "p95", "max", "джит", "потери", "релеи", "UDP", "Steam", "лишн"]
     if not wide:
         cols = [c for c in cols if c not in ("Город", "p95", "max", "Steam", "релеи")]
     t = Table(title="POP'ы Steam Datagram Relay (ICMP до лучшего релея, мс)", title_justify="left",
@@ -145,11 +181,11 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
             "POP": p.code + ("" if p.deep else "*"),
             "Город": _short_city(p.desc)[:18],
             "км": _n(p.distance_km),
-            "норма": _n(p.reasonable_ms),
+            "гео": _n(p.reasonable_ms),
             "min": _n(st.min if alive else None, 1),
             "мед": _n(st.median if alive else None, 1),
             "p95": _n(st.p95 if alive else None, 1),
-            "джит": _n(st.jitter if alive else None, 1),
+            "джит": Text(_n(st.jitter if alive else None, 1), style=_jitter_style(st.jitter if alive else None)),
             "max": _n(st.max if alive else None, 1),
             "потери": Text(
                 f"{st.loss_pct:.1f}% {st.received}/{st.sent}" if st else "—",
@@ -162,10 +198,13 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         }
         t.add_row(*(cells[c] for c in cols))
     console.print(t)
-    console.print(Text("* — быстрый замер (мало пакетов), «релеи» тогда 0/N или 1/N. «норма» — что даёт приличный "
-                       "провайдер на таком расстоянии; «лишн» = min − норма. Потери — процент и сколько ответов "
-                       "из отправленных. UDP — пинг, который намерил сам Steam; Steam — его лучший маршрут до POP.",
+    console.print(Text("* — быстрый замер (мало пакетов), «релеи» тогда 0/N или 1/N. «гео» — средний RTT, который "
+                       "даёт расстояние от координат вашего IP до этого POP, а не общая константа вроде 40 мс до "
+                       "Стокгольма. «лишн» = min − гео. Джиттер — скачок между соседними ответами.",
                        style="grey50"))
+    geo = geo_norm_note(data)
+    if geo:
+        console.print(Text(geo, style="grey62"))
 
     t = Table(title="Опорные узлы", title_justify="left")
     for col in ("Узел", "IP", "min", "медиана", "p95", "max", "джиттер", "потери", "пакеты"):
@@ -176,8 +215,9 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         rows.append((label, data.gateway.stats))
     rows += list(data.anchors.items())
     for name, st in rows:
+        lan = name == "Локалка"
         t.add_row(name, st.target, _n(st.min, 1), _n(st.median, 1), _n(st.p95, 1), _n(st.max, 1),
-                  _n(st.jitter, 1),
+                  Text(_n(st.jitter, 1), style=_jitter_style(st.jitter, lan=lan)),
                   Text(f"{st.loss_pct:.1f}%", style=_loss_style(st.loss_pct) if st.alive else "red"),
                   f"{st.received}/{st.sent}")
     console.print(t)
@@ -269,6 +309,7 @@ def to_json(data: CheckData, verdict: Verdict) -> dict:
         "options": {
             "samples": data.options.samples,
             "interval": data.options.interval,
+            "payload_size": data.options.payload_size,
             "server_pop": data.options.server_pop,
             "game_ping": data.options.game_ping,
         },
@@ -325,6 +366,20 @@ def _cls_loss(loss: float | None) -> str:
     return "good" if loss < 0.5 else ("warn" if loss < 2 else "bad")
 
 
+def _cls_jitter(jitter: float | None, lan: bool = False) -> str:
+    if jitter is None:
+        return ""
+    if lan:
+        return "good" if jitter < 1 else ("warn" if jitter < 4 else "bad")
+    return "good" if jitter < 3 else ("warn" if jitter < 8 else "bad")
+
+
+def _jitter_html(jitter: float | None, lan: bool = False) -> str:
+    if jitter is None:
+        return "—"
+    return f"<span class='{_cls_jitter(jitter, lan)}'>{jitter:.1f}</span>"
+
+
 def _loss_html(st: ProbeStats | None, alive: bool = True) -> str:
     if not st:
         return "—"
@@ -351,7 +406,8 @@ def _summary_cards(data: CheckData) -> str:
         cards.append(
             f"<div class='card'><div class='k'>{kind} · {_e(data.gateway.ip)}</div>"
             f"<div class='v {_cls_loss(gw.loss_pct)}'>{gw.loss_pct:.1f}%</div>"
-            f"<div class='s'>медиана {_n(gw.median, 1)} мс · p95 {_n(gw.p95, 1)} · джиттер {_n(gw.jitter, 1)} · "
+            f"<div class='s'>медиана {_n(gw.median, 1)} мс · p95 {_n(gw.p95, 1)} · "
+            f"джиттер <span class='{_cls_jitter(gw.jitter, True)}'>{_n(gw.jitter, 1)}</span> · "
             f"max {_n(gw.max, 1)} · {gw.received}/{gw.sent}</div></div>"
         )
     else:
@@ -366,7 +422,25 @@ def _summary_cards(data: CheckData) -> str:
             f"<div class='card'><div class='k'>Лучший POP · {_e(p.code)}</div>"
             f"<div class='v'>{_n(p.stats.median, 0)} мс</div>"
             f"<div class='s'>min {_n(p.stats.min, 1)} · лишнее <span class='{ex_cls}'>{_n(ex)}</span> · "
-            f"норма {_n(p.reasonable_ms)} · {_n(p.distance_km)} км · релеев {p.relays_alive}/{p.relays_total}</div></div>"
+            f"гео {_n(p.reasonable_ms)} · {_n(p.distance_km)} км · релеев {p.relays_alive}/{p.relays_total}</div></div>"
+        )
+    jitters = []
+    if gw and gw.jitter is not None:
+        jitters.append(("локалка", gw.jitter, True))
+    if best and best[0].stats.jitter is not None:
+        jitters.append((f"POP {best[0].code}", best[0].stats.jitter, False))
+    anchor_js = [s.jitter for s in data.anchors.values() if s.alive and s.jitter is not None]
+    if anchor_js:
+        jitters.append(("опорные", statistics.median(anchor_js), False))
+    if jitters:
+        worst_name, worst_j, worst_lan = max(jitters, key=lambda x: x[1])
+        parts = " · ".join(
+            f"{name} <span class='{_cls_jitter(val, lan)}'>{val:.1f}</span>" for name, val, lan in jitters
+        )
+        cards.append(
+            f"<div class='card'><div class='k'>Джиттер · хуже всего { _e(worst_name) }</div>"
+            f"<div class='v {_cls_jitter(worst_j, worst_lan)}'>{worst_j:.1f} мс</div>"
+            f"<div class='s'>{parts} мс. Это скачки между пакетами, не средний пинг.</div></div>"
         )
     alive_a = [s for s in data.anchors.values() if s.alive and s.median is not None]
     if alive_a:
@@ -381,7 +455,8 @@ def _summary_cards(data: CheckData) -> str:
         cards.append(
             f"<div class='card'><div class='k'>Замер</div>"
             f"<div class='v'>{_dur(data)}</div>"
-            f"<div class='s'>{data.options.samples} пакетов на POP · ICMP {_e(data.pinger)}</div></div>"
+            f"<div class='s'>{data.options.samples} пакетов на POP · ICMP {_e(data.pinger)} · "
+            f"{data.options.payload_size} байт</div></div>"
         )
     return "<div class='cards'>" + "".join(cards) + "</div>"
 
@@ -409,6 +484,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         f"<div>{_e(verdict.summary)}</div>",
         "<div class='scores'>",
         f"<span class='chip'>Уверенность: {_e(verdict.confidence)}</span>",
+        f"<span class='chip'>{_e(logs_option(data))}</span>",
         *[f"<span class='chip'>{_e(BLAME_NAMES[k])}: {v}</span>" for k, v in verdict.scores.items()],
         "</div></section>",
     ]
@@ -455,16 +531,19 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
             _e(p.code + ("" if p.deep else "*")), city, _n(p.distance_km), _n(p.reasonable_ms),
             f"<span class='{ex_cls}'>{_n(ex)}</span>",
             _n(st.min if alive else None, 1), _n(st.median if alive else None, 1), _n(st.p95 if alive else None, 1),
-            _n(st.max if alive else None, 1), _n(st.jitter if alive else None, 1),
+            _n(st.max if alive else None, 1), _jitter_html(st.jitter if alive else None),
             _loss_html(st, alive),
             f"{p.relays_alive}/{p.relays_total}",
             _e(p.best_relay), _n(p.steam_direct), _e(route),
         ])
     out.append("<h2>POP'ы Steam Datagram Relay</h2>")
-    out.append(_table(["POP", "Город", "км", "норма", "лишнее", "min", "медиана", "p95", "max", "джиттер", "потери",
+    out.append(_table(["POP", "Город", "км", "гео", "лишнее", "min", "медиана", "p95", "max", "джиттер", "потери",
                        "релеи", "лучший релей", "Steam UDP", "Steam маршрут"], rows, {0, 1, 12, 14}))
+    note = geo_norm_note(data)
+    if note:
+        out.append(f"<div class='muted'>{_e(note)}</div>")
     out.append("<div class='muted'>* — быстрый замер одного релея, колонка «релеи» тогда 0/N или 1/N. "
-               "«норма» — задержка приличного провайдера на таком расстоянии; «лишнее» = min − норма. "
+               "«гео» — средний RTT по расстоянию от координат вашего IP; «лишнее» = min − гео. "
                "В «потерях» второе число — сколько ответов пришло из отправленных.</div>")
 
     arows = []
@@ -474,7 +553,8 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
     arows += list(data.anchors.items())
     out.append("<h2>Опорные узлы</h2>")
     out.append(_table(["Узел", "IP", "min", "медиана", "p95", "max", "джиттер", "потери", "пакеты"], [
-        [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.max, 1), _n(s.jitter, 1),
+        [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.max, 1),
+         _jitter_html(s.jitter, lan=n.startswith("Локалка")),
          _loss_html(s, s.alive), f"{s.received}/{s.sent}"] for n, s in arows
     ], {0, 1}))
     out.append("<div class='muted'>Локалка — ping до x.x.x.1, обычный адрес шлюза. "
@@ -498,7 +578,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
                 f"<span class='seg-{h.segment}'>{_e(SEGMENT_NAMES.get(h.segment) if h.ip else '')}</span>",
                 f"<span class='{_cls_loss(st.loss_pct if st else None)}'>{st.loss_pct:.0f}%</span>" if st else "—",
                 _n(st.median if st and st.alive else None, 1), _n(st.p95 if st and st.alive else None, 1),
-                _n(st.jitter if st and st.alive else None, 1),
+                _jitter_html(st.jitter if st and st.alive else None),
             ])
         out.append(_table(["#", "IP", "Сеть", "Участок", "потери", "медиана", "p95", "джиттер"], trows, {1, 2, 3}))
 

@@ -15,7 +15,7 @@ from sdrdoctor.checker import DEFAULT_ANCHORS, CheckOptions, run_check
 from sdrdoctor.config import load_config
 from sdrdoctor.diagnose import diagnose
 from sdrdoctor.geo import ClientInfo, lookup_client, parse_location
-from sdrdoctor.icmp import get_pinger, probe_many, resolve_host
+from sdrdoctor.icmp import HEAVY_PAYLOAD, clamp_payload, get_pinger, probe_many, resolve_host
 from sdrdoctor.report import render_console, save_reports
 from sdrdoctor.steamlog import SteamLog, find_console_logs, parse_console_log, read_console_log
 
@@ -33,23 +33,50 @@ def _anchors(values: list[str] | None) -> dict[str, str]:
     return out
 
 
+def _ask_payload(args) -> None:
+    """Спросить 1/2 в консоли, если размер ещё не задан флагом."""
+    if args.heavy or args.size != 32 or not sys.stdin.isatty():
+        return
+    console.print("Размер ICMP-пакетов:")
+    console.print("  [bold]1[/] — тяжёлые, 1400 байт (потери на загруженном канале видны сразу)")
+    console.print("  [bold]2[/] — обычные, 32 байта")
+    while True:
+        answer = console.input("Выбор (1 или 2) [2]: ").strip()
+        if answer in ("", "2"):
+            return
+        if answer == "1":
+            args.heavy = True
+            return
+        console.print("Введите 1 или 2.")
+
+
 def _load_steam(args) -> tuple[SteamLog | None, float | None]:
     if getattr(args, "no_console_log", False):
+        console.print("Логи CS2: нет — этап пропущен.")
         return None, None
     path = args.console_log
     if not path:
-        found = find_console_logs()
+        try:
+            found = find_console_logs()
+        except OSError:
+            found = []
         if not found:
+            console.print("Логи CS2: нет — этап разбора console.log пропущен.")
             return None, None
         path = str(found[0])
-    try:
-        log = read_console_log(path)
-    except OSError as e:
-        console.print(f"[yellow]Не удалось прочитать {path}: {e}[/]")
+    log_path = Path(path)
+    if not log_path.is_file():
+        console.print(f"Логи CS2: нет ({path}) — этап пропущен.")
         return None, None
-    age = time.time() - Path(path).stat().st_mtime
+    try:
+        log = read_console_log(log_path)
+        age = time.time() - log_path.stat().st_mtime
+    except OSError:
+        console.print(f"Логи CS2: нет ({path}) — этап пропущен.")
+        return None, None
+    console.print(f"Логи CS2: есть — {path}")
     if not log.has_ping_data and not log.sessions:
-        console.print(f"[yellow]В {path} нет строк SteamNetSockets — откройте консоль CS2 и начните поиск матча.[/]")
+        console.print("В логе нет строк SteamNetSockets. Откройте консоль CS2 и начните поиск матча.")
     return log, age
 
 
@@ -68,6 +95,7 @@ def _options(args) -> CheckOptions:
         samples=args.samples,
         interval=args.interval,
         timeout=args.timeout,
+        payload_size=clamp_payload(HEAVY_PAYLOAD if getattr(args, "heavy", False) else args.size),
         deep_pops=args.top,
         force_pops=[p.strip() for p in (args.pops or "").split(",") if p.strip()],
         anchors=_anchors(args.anchor),
@@ -75,6 +103,36 @@ def _options(args) -> CheckOptions:
         server_pop=args.server_pop,
         game_ping=args.game_ping,
     )
+
+
+def _eta(seconds: float | None) -> str:
+    if seconds is None:
+        return "оценка времени…"
+    seconds = max(0, int(seconds + 0.5))
+    if seconds < 60:
+        return f"осталось ~{seconds} с"
+    minutes, rest = divmod(seconds, 60)
+    return f"осталось ~{minutes} мин {rest:02d} с"
+
+
+def _run_check_progress(run) -> object:
+    from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
+
+    with Progress(
+        TextColumn("{task.description}"),
+        BarColumn(bar_width=28),
+        TextColumn("{task.percentage:>5.0f}%"),
+        TextColumn("{task.fields[eta]}"),
+        TimeElapsedColumn(),
+        console=console,
+        transient=False,
+    ) as progress:
+        task_id = progress.add_task("Подготовка", total=100, eta="оценка времени…")
+
+        def on_progress(message: str, percent: float, eta: float | None) -> None:
+            progress.update(task_id, description=message[:64], completed=percent, eta=_eta(eta))
+
+        return run(on_progress)
 
 
 def _finish(data, verdict, cfg, args) -> int:
@@ -91,8 +149,12 @@ def cmd_check(args) -> int:
     steam, age = _load_steam(args)
     client = _client(args)
     resolver = NullResolver() if args.offline else RipeStatResolver()
-    with console.status("Подготовка…") as st:
-        data = run_check(pinger, cfg, _options(args), resolver, client, steam, age, status=st.update)
+    _ask_payload(args)
+
+    def go(on_progress):
+        return run_check(pinger, cfg, _options(args), resolver, client, steam, age, on_progress=on_progress)
+
+    data = _run_check_progress(go)
     verdict = diagnose(data, cfg)
     return _finish(data, verdict, cfg, args)
 
@@ -105,7 +167,11 @@ def cmd_demo(args) -> int:
     steam = parse_console_log(console_log(net), f"(симуляция: {SCENARIOS[args.scenario]})")
     args.interval = 0.0
     opts = _options(args)
-    data = run_check(SimPinger(net), cfg, opts, SimAsnResolver(net), CLIENT, steam, 60.0)
+
+    def go(on_progress):
+        return run_check(SimPinger(net), cfg, opts, SimAsnResolver(net), CLIENT, steam, 60.0, on_progress=on_progress)
+
+    data = _run_check_progress(go)
     verdict = diagnose(data, cfg)
     console.print(f"[bold cyan]ДЕМО[/] — сценарий «{args.scenario}»: {SCENARIOS[args.scenario]}. Сеть смоделирована.")
     return _finish(data, verdict, cfg, args)
@@ -116,7 +182,10 @@ def cmd_pops(args) -> int:
     pinger = get_pinger()
     first = {p.code: p.relays[0].ip for p in cfg.relay_pops()}
     with console.status("Пингую по одному релею в каждом POP…"):
-        st = probe_many(pinger, list(first.values()), args.samples, args.interval, args.timeout)
+        st = probe_many(
+            pinger, list(first.values()), args.samples, args.interval, args.timeout,
+            payload_size=clamp_payload(HEAVY_PAYLOAD if args.heavy else args.size),
+        )
     t = Table(title=f"POP'ы SDR (rev {cfg.revision}, {cfg.source})", title_justify="left")
     for col in ("POP", "Где", "релеев", "медиана", "потери", "IP релеев" if args.ips else "заметка"):
         t.add_column(col)
@@ -173,7 +242,8 @@ def cmd_monitor(args) -> int:
         log = str(found[0]) if found else None
     try:
         run_monitor(pinger, targets, out, console, args.every, args.samples, args.interval, args.timeout,
-                    args.duration * 60 if args.duration else None, log)
+                    args.duration * 60 if args.duration else None, log,
+                    clamp_payload(HEAVY_PAYLOAD if args.heavy else args.size))
     except KeyboardInterrupt:
         console.print(f"\nОстановлено. Анализ: [bold]sdr-analyse analyze {out}[/]")
     return 0
@@ -212,9 +282,12 @@ def cmd_mikrotik(args) -> int:
     return 0
 
 
-def _common(p: argparse.ArgumentParser, samples: int = 30) -> None:
+def _common(p: argparse.ArgumentParser, samples: int = 60) -> None:
     p.add_argument("--samples", type=int, default=samples, help=f"пакетов на цель (по умолчанию {samples})")
-    p.add_argument("--interval", type=float, default=0.2, help="интервал между пакетами, с")
+    p.add_argument("--interval", type=float, default=0.5, help="интервал между пакетами, с")
+    p.add_argument("--size", type=int, default=32, help="размер ICMP-данных, байт (8–1472, по умолчанию 32)")
+    p.add_argument("--heavy", action="store_true",
+                   help=f"тяжелые пакеты {HEAVY_PAYLOAD} байт: потери на загруженном канале видны сразу")
     p.add_argument("--timeout", type=float, default=1.0, help="таймаут ответа, с")
     p.add_argument("--offline", action="store_true", help="не ходить в интернет за конфигом/ASN/геолокацией")
     p.add_argument("--anchor", action="append", metavar="ИМЯ=ХОСТ", help="свой опорный узел (можно несколько раз)")
@@ -263,7 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_log)
 
     p = sub.add_parser("monitor", help="долгий мониторинг в JSONL (запускайте на вечер)")
-    _common(p, samples=20)
+    _common(p, samples=40)
     p.add_argument("--every", type=float, default=60, help="период замеров, с; потери до локалки считаются за эту минуту")
     p.add_argument("--lan-only", action="store_true", help="только потери до локалки (ping x.x.x.1), раз в минуту")
     p.add_argument("--duration", type=float, help="сколько минут мониторить (по умолчанию — пока не остановят)")

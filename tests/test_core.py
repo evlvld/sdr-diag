@@ -1,9 +1,49 @@
+import pytest
+
 from sdrdoctor.config import load_config
+from sdrdoctor.geo import haversine_km, reasonable_rtt
+from sdrdoctor.icmp import HEAVY_PAYLOAD, clamp_payload
 from sdrdoctor.mikrotik import render_rsc
 from sdrdoctor.monitor import lan_loss_summary, lan_probe_count
 from sdrdoctor.netinfo import dot1_address
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.trace import Hop, analyze_hops, classify_segments, parse_traceroute_output
+
+
+def test_nearby_on_the_map_but_slow_is_not_featured():
+    from types import SimpleNamespace
+
+    from sdrdoctor.checker import usable_nearby_codes
+
+    def pop(code, km, median):
+        return SimpleNamespace(code=code, distance_km=km, alive=True, stats=SimpleNamespace(median=median))
+
+    codes = usable_nearby_codes(
+        [pop("seo", 3253, 235), pop("tyo", 4156, 201), pop("hkg", 4127, 99), pop("sto", 4232, 69)],
+        best_median=69,
+    )
+    assert "seo" not in codes and "tyo" not in codes
+    assert codes[0] == "hkg"
+
+
+def test_stockholm_geo_norm_is_not_a_fixed_40ms():
+    sto = load_config(offline=True).pop("sto")
+    moscow = haversine_km(55.7558, 37.6173, sto.lat, sto.lon)
+    novosibirsk = haversine_km(55.0084, 82.9357, sto.lat, sto.lon)
+    moscow_ms = reasonable_rtt(moscow)
+    nsk_ms = reasonable_rtt(novosibirsk)
+    assert moscow_ms < 35
+    assert nsk_ms > moscow_ms + 30
+    assert abs(moscow_ms - 40) > 5
+
+
+def test_heavy_payload_stays_in_one_ethernet_frame():
+    assert clamp_payload(32) == 32
+    assert clamp_payload(HEAVY_PAYLOAD) == 1400
+    with pytest.raises(ValueError):
+        clamp_payload(1473)
+    with pytest.raises(ValueError):
+        clamp_payload(0)
 
 
 def test_dot1_is_the_club_router():
