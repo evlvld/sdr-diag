@@ -3,8 +3,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sdr-doctor"
-version = "2.0"
+name = "sdr-analyse"
+version = "2.1"
 description = "Диагностика пинга в CS2: локальная сеть, провайдер или Steam Datagram Relay"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,7 +17,7 @@ dependencies = [
 dev = ["pytest>=8"]
 
 [project.scripts]
-sdr-doctor = "sdrdoctor.cli:main"
+sdr-analyse = "sdrdoctor.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["sdrdoctor*"]

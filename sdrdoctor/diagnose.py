@@ -350,7 +350,7 @@ def _check_sessions(data: CheckData, cfg: SdrConfig, out: list[Finding]) -> list
                                f"{p.remote} (до сервера). Сервер, судя по задержкам, в {server}. Через вход {ideal_entry} "
                                f"было бы ≈{ideal:.0f} мс — на {p.ping - ideal:.0f} мс быстрее.", ev,
                                tip=f"Обход: запретить в Windows Firewall исходящий UDP на релеи POP «{p.pop}» "
-                                   f"(например {p.ip}), тогда SDR возьмёт вход {ideal_entry}. Список IP — `sdr-doctor pops --ips`."))
+                                   f"(например {p.ip}), тогда SDR возьмёт вход {ideal_entry}. Список IP — `sdr-analyse pops --ips`."))
         if typical is not None and p.interior is not None and p.interior - typical > max(12, 0.3 * typical):
             out.append(Finding("sdr", 2, f"Внутренний участок сети Valve медленнее обычного ({tag})",
                                f"{p.pop}→{server}: {p.interior} мс, а по данным самой Valve (typical_pings) — "
@@ -411,14 +411,14 @@ _RECOMMENDATIONS = {
         "Проверьте кабели и порты коммутатора на этом ПК; сравните с соседним ПК.",
         "Посмотрите загрузку CPU роутера и не забит ли канал загрузками/обновлениями (bufferbloat). Включите SQM/QoS.",
         "Если ПК по Wi-Fi — переведите на кабель.",
-        "Поминутные потери до x.x.x.1: `sdr-doctor monitor --lan-only`. С роутера то же пишет скрипт `sdr-doctor mikrotik`.",
+        "Поминутные потери до x.x.x.1: `sdr-analyse monitor --lan-only`. С роутера то же пишет скрипт `sdr-analyse mikrotik`.",
     ],
     "isp": [
         "Отправьте провайдеру HTML-отчёт: в нём видно, на каком хопе и в какой сети начинаются задержки/потери.",
         "Попросите проверить маршрут до AS32590 (Valve) и пиринг (DE-CIX/Netnod/MSK-IX), а также нет ли шейпинга UDP 27015–27200.",
-        "Запустите `sdr-doctor monitor` на вечер: если проблема по часам совпадает с пиковой нагрузкой — это перегруз канала провайдера.",
+        "Запустите `sdr-analyse monitor` на вечер: если проблема по часам совпадает с пиковой нагрузкой — это перегруз канала провайдера.",
         "Если есть второй провайдер — прогоните проверку через него и сравните отчёты.",
-        "Поставьте на микротик скрипт из `sdr-doctor mikrotik`: потери до шлюза провайдера раз в минуту, уже без Wi-Fi и ПК.",
+        "Поставьте на микротик скрипт из `sdr-analyse mikrotik`: потери до шлюза провайдера раз в минуту, уже без Wi-Fi и ПК.",
     ],
     "sdr": [
         "Соберите console.log (с -condebug) с плохого матча и отправьте Valve — именно эти строки они просят в треде про регионы CS2.",
@@ -426,7 +426,7 @@ _RECOMMENDATIONS = {
         "В настройках CS2 ограничьте максимальный пинг матчмейкинга, чтобы не кидало на дальние сервера.",
     ],
     "ok": [
-        "Если в игре всё равно лагает — запустите `sdr-doctor monitor` на время игры: проблема может быть плавающей.",
+        "Если в игре всё равно лагает — запустите `sdr-analyse monitor` на время игры: проблема может быть плавающей.",
         "Включите -condebug в CS2 и после плохого матча запустите проверку снова — так будет видно маршрут SDR.",
     ],
 }
@@ -480,7 +480,7 @@ def diagnose(data: CheckData, cfg: SdrConfig) -> Verdict:
         summary = "Потерь и скачков нет, задержки до POP'ов Valve соответствуют расстоянию."
     else:
         summary = ("Ни один узел не ответил на ICMP — проверьте, что есть интернет и ping не режет файрвол. "
-                   "Без ICMP можно разобрать только лог CS2: `sdr-doctor log`.")
+                   "Без ICMP можно разобрать только лог CS2: `sdr-analyse log`.")
 
     recs: list[str] = list(dict.fromkeys(f.tip for f in findings if f.tip and f.severity >= 2))
     if blame == "mixed":

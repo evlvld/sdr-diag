@@ -1,4 +1,4 @@
-"""Synthetic network for `sdr-doctor demo` and tests.
+"""Synthetic network for `sdr-analyse demo` and tests.
 
 Models a club in Moscow: LAN -> ISP -> transit -> Valve edge -> relay, plus
 anycast anchors inside the ISP. Each scenario breaks one segment so the

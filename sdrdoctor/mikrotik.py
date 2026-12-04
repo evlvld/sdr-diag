@@ -1,9 +1,9 @@
-"""RouterOS 7 script that mirrors `sdr-doctor monitor`.
+"""RouterOS 7 script that mirrors `sdr-analyse monitor`.
 
 From a PC the useful LAN probe is a ping to x.x.x.1. The MikroTik usually *is*
 that address, so the script pings it only when .1 is someone else, and always
 pings the ISP gateway (first hop) plus the same anchors. Relay IPs are filled
-in by `sdr-doctor mikrotik` after a quick probe — they go stale, the rest does not.
+in by `sdr-analyse mikrotik` after a quick probe — they go stale, the rest does not.
 """
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ import ipaddress
 _TEMPLATE = r"""# sdr-loss.rsc — потери за минуту: локалка (x.x.x.1), шлюз провайдера, опорные узлы.
 # RouterOS 7. Залить файл в Files и выполнить:  /import file-name=sdr-loss.rsc
 # Повторный импорт обновляет скрипт и не плодит планировщик.
-# Планировщик запускает замер раз в минуту. С ПК то же делает `sdr-doctor monitor`
+# Планировщик запускает замер раз в минуту. С ПК то же делает `sdr-analyse monitor`
 # (пинг до x.x.x.1 раз в секунду). Если микротик сам является x.x.x.1, пинг до
 # себя ничего не покажет — тогда пишется шлюз провайдера (uplink).
-# Релеи SDR дописывает команда `sdr-doctor mikrotik` (IP релеев со временем меняются).
+# Релеи SDR дописывает команда `sdr-analyse mikrotik` (IP релеев со временем меняются).
 # Лог:  /log print where message~"sdr-loss"    и файл sdr-loss.log
 
 /system script
 :if ([:len [find where name="sdr-loss"]] > 0) do={ remove [find where name="sdr-loss"] }
-add name="sdr-loss" policy=read,write,test,ftp comment="sdr-doctor: потери за минуту" source={
+add name="sdr-loss" policy=read,write,test,ftp comment="sdr-analyse: потери за минуту" source={
     :local countMain 30
     :local countOther 10
     :local logfile "sdr-loss.log"
@@ -145,7 +145,7 @@ __RELAYS__
 
 /system scheduler
 :if ([:len [find where name="sdr-loss"]] = 0) do={
-    add name="sdr-loss" interval=1m on-event="sdr-loss" policy=read,write,test,ftp comment="sdr-doctor: потери раз в минуту"
+    add name="sdr-loss" interval=1m on-event="sdr-loss" policy=read,write,test,ftp comment="sdr-analyse: потери раз в минуту"
 }
 """
 
@@ -173,7 +173,7 @@ def relay_lines(relays: list[tuple[str, str]] | None) -> str:
         seen.add(name)
         lines.append(f'    :set ($targets->"{name}") "{addr}"')
     if not lines:
-        return "    # Релеи SDR: сгенерируйте файл командой `sdr-doctor mikrotik`."
+        return "    # Релеи SDR: сгенерируйте файл командой `sdr-analyse mikrotik`."
     return "\n".join(lines)
 
 

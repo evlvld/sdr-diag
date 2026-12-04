@@ -1,4 +1,4 @@
-# sdr-doctor
+# sdr-analyse
 
 Утилита диагностики пинга в CS2. По замерам она относит отклонение к одному из участков:
 **локальная сеть, канал провайдера или Steam Datagram Relay (SDR)**. Результат строится на
@@ -65,7 +65,7 @@ python -m pip install .
 ```
 
 Без Python на ПК удобнее один `.exe`: на любой Windows-машине выполните
-`powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1`, получится `dist\sdr-doctor.exe`.
+`powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1`, получится `dist\sdr-analyse.exe`.
 Его можно просто запустить двойным кликом: будет полная проверка, окно не закроется само.
 
 На Windows ICMP и трассировка работают без прав администратора (через тот же API, что `ping`/`tracert`).
@@ -88,8 +88,8 @@ Steam → CS2 → Свойства → Параметры запуска: доб
 ### 3. Запустить проверку
 
 ```bash
-sdr-doctor                      # то же, что sdr-doctor check
-sdr-doctor check --game-ping 90 --server-pop sto   # если знаете пинг в игре и где сервер
+sdr-analyse                      # то же, что sdr-analyse check
+sdr-analyse check --game-ping 90 --server-pop sto   # если знаете пинг в игре и где сервер
 ```
 
 Где сервер и через какой релей идёт трафик, показывает оверлей Steam (Shift+Tab, правый верхний угол).
@@ -97,13 +97,13 @@ sdr-doctor check --game-ping 90 --server-pop sto   # если знаете пи�
 ### Другие команды
 
 ```bash
-sdr-doctor demo --scenario sdr     # показать работу на смоделированной сети: ok | lan | isp | dpi | sdr
-sdr-doctor log                     # разобрать console.log: маршруты SDR и выбранные релеи
-sdr-doctor pops --ips              # все POP'ы SDR, IP релеев и быстрый пинг
-sdr-doctor monitor --every 60      # мониторинг на вечер (Ctrl+C — стоп), можно во время игры
-sdr-doctor monitor --lan-only      # только потери до x.x.x.1, один замер в минуту
-sdr-doctor analyze reports/monitor-*.jsonl
-sdr-doctor mikrotik               # тот же поминутный замер скриптом для MikroTik (RouterOS 7)
+sdr-analyse demo --scenario sdr     # показать работу на смоделированной сети: ok | lan | isp | dpi | sdr
+sdr-analyse log                     # разобрать console.log: маршруты SDR и выбранные релеи
+sdr-analyse pops --ips              # все POP'ы SDR, IP релеев и быстрый пинг
+sdr-analyse monitor --every 60      # мониторинг на вечер (Ctrl+C — стоп), можно во время игры
+sdr-analyse monitor --lan-only      # только потери до x.x.x.1, один замер в минуту
+sdr-analyse analyze reports/monitor-*.jsonl
+sdr-analyse mikrotik               # тот же поминутный замер скриптом для MikroTik (RouterOS 7)
 ```
 
 Полезные флаги `check`: `--samples` (пакетов на цель, по умолчанию 30), `--top` (сколько POP'ов мерить
@@ -116,9 +116,9 @@ sdr-doctor mikrotik               # тот же поминутный замер 
 
 ### MikroTik
 
-С роутера тот же замер полезнее: ПК и Wi-Fi уже не мешают. `sdr-doctor mikrotik` пишет
+С роутера тот же замер полезнее: ПК и Wi-Fi уже не мешают. `sdr-analyse mikrotik` пишет
 `reports/sdr-loss.rsc` (ближайшие релеи подставляются живыми IP). Готовый вариант без релеев лежит
-отдельным файлом `scripts/mikrotik-loss.rsc` и прикладывается к релизу рядом с `sdr-doctor.exe`.
+отдельным файлом `scripts/mikrotik-loss.rsc` и прикладывается к релизу рядом с `sdr-analyse.exe`.
 
 На RouterOS 7: залить файл в Files и выполнить `/import file-name=sdr-loss.rsc`. Планировщик раз в
 минуту пингует локалку, если `x.x.x.1` — это не сам микротик, иначе шлюз провайдера, плюс 1.1.1.1,

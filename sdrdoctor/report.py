@@ -82,7 +82,7 @@ def _client_line(data: CheckData) -> str:
 
 
 def render_console(data: CheckData, verdict: Verdict, console: Console, show_traces: bool = True) -> None:
-    console.rule(f"[bold]SDR Doctor {__version__}[/] — диагностика пинга CS2")
+    console.rule(f"[bold]SDR Analyse {__version__}[/] — диагностика пинга CS2")
     console.print(Text(_client_line(data), style="grey62"))
     style = BLAME_STYLE.get(verdict.blame, "white")
     scores = "   ".join(f"{BLAME_NAMES[k]}: [bold]{v}[/]" for k, v in verdict.scores.items())
@@ -253,7 +253,7 @@ def _trace_table(tr: TraceResult, wide: bool = True) -> Table:
 
 def to_json(data: CheckData, verdict: Verdict) -> dict:
     return {
-        "tool": f"sdr-doctor {__version__}",
+        "tool": f"sdr-analyse {__version__}",
         "started": data.started,
         "finished": data.finished,
         "pinger": data.pinger,
@@ -401,8 +401,8 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
     out = [
         "<!doctype html><html lang='ru'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
-        f"<title>SDR Doctor — {_e(verdict.headline)}</title><style>{_CSS}</style></head><body><main>",
-        "<h1>SDR Doctor — диагностика пинга CS2</h1>",
+        f"<title>SDR Analyse — {_e(verdict.headline)}</title><style>{_CSS}</style></head><body><main>",
+        "<h1>SDR Analyse — диагностика пинга CS2</h1>",
         f"<div class='muted'>{_e(when)} · замер {_dur(data)} · {_e(_client_line(data))}</div>",
         _summary_cards(data),
         f"<section class='verdict' style='--c:{color}'><h3>{_e(verdict.headline)}</h3>",
@@ -478,7 +478,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
          _loss_html(s, s.alive), f"{s.received}/{s.sent}"] for n, s in arows
     ], {0, 1}))
     out.append("<div class='muted'>Локалка — ping до x.x.x.1, обычный адрес шлюза. "
-               "`sdr-doctor monitor` растягивает этот пинг на всю минуту: в отчёте мониторинга потери "
+               "`sdr-analyse monitor` растягивает этот пинг на всю минуту: в отчёте мониторинга потери "
                "уже за минуту, а не за короткую пачку.</div>")
 
     for tr in data.traces:
@@ -508,7 +508,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
     if notes:
         out.append("<h2>Заметки о конфиге Valve</h2><ul>" + "".join(
             f"<li><b>{_e(p.code)}</b> ({_e(p.desc)}): {_e(p.geo_note)}</li>" for p in notes) + "</ul>")
-    out.append(f"<footer>sdr-doctor {__version__}. Задержки — ICMP RTT; «Steam UDP» и маршруты — из console.log CS2. "
+    out.append(f"<footer>sdr-analyse {__version__}. Задержки — ICMP RTT; «Steam UDP» и маршруты — из console.log CS2. "
                "Данные о сети SDR — ISteamApps/GetSDRConfig.</footer></main></body></html>")
     return "".join(out)
 
@@ -516,8 +516,8 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
 def save_reports(data: CheckData, verdict: Verdict, out_dir: Path) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(data.started))
-    jp = out_dir / f"sdr-doctor-{stamp}.json"
-    hp = out_dir / f"sdr-doctor-{stamp}.html"
+    jp = out_dir / f"sdr-analyse-{stamp}.json"
+    hp = out_dir / f"sdr-analyse-{stamp}.html"
     jp.write_text(json.dumps(to_json(data, verdict), ensure_ascii=False, indent=2), "utf-8")
     hp.write_text(render_html(data, verdict), "utf-8")
     return jp, hp

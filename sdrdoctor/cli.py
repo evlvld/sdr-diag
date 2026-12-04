@@ -175,7 +175,7 @@ def cmd_monitor(args) -> int:
         run_monitor(pinger, targets, out, console, args.every, args.samples, args.interval, args.timeout,
                     args.duration * 60 if args.duration else None, log)
     except KeyboardInterrupt:
-        console.print(f"\nОстановлено. Анализ: [bold]sdr-doctor analyze {out}[/]")
+        console.print(f"\nОстановлено. Анализ: [bold]sdr-analyse analyze {out}[/]")
     return 0
 
 
@@ -237,10 +237,10 @@ def _check_args(p: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="sdr-doctor",
+        prog="sdr-analyse",
         description="Диагностика пинга CS2: локальная сеть, провайдер или Steam Datagram Relay.",
     )
-    ap.add_argument("--version", action="version", version=f"sdr-doctor {__version__}")
+    ap.add_argument("--version", action="version", version=f"sdr-analyse {__version__}")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("check", help="полная диагностика (по умолчанию)")
