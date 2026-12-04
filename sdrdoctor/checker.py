@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from sdrdoctor.asn import AsnResolver, is_private
-from sdrdoctor.config import SdrConfig
+from sdrdoctor.config import SdrConfig, is_china_pop
 from sdrdoctor.geo import ClientInfo, haversine_km, physical_min_rtt, reasonable_rtt
 from sdrdoctor.icmp import Pinger, probe_many, run_series
 from sdrdoctor.netinfo import lan_dot1
@@ -201,8 +201,9 @@ def run_check(
                 probe.steam_total, probe.steam_via = r.total, r.via
         data.pops.append(probe)
 
-    status("Быстрый замер всех POP'ов SDR и опорных узлов…")
-    quick_targets = [cfg.pops[p.code].relays[0].ip for p in data.pops]
+    status("Быстрый замер POP'ов SDR и опорных узлов…")
+    measurable = [p for p in data.pops if not is_china_pop(p.desc) and cfg.pops[p.code].relays]
+    quick_targets = [cfg.pops[p.code].relays[0].ip for p in measurable]
     quick_n = max(8, opts.samples // 4)
     quick_ips = quick_targets + list(opts.anchors.values())
     quick_msg = "Быстрый замер POP'ов и опорных узлов"
@@ -211,7 +212,7 @@ def run_check(
         tick=bar.ticker("quick", max(1, len(dict.fromkeys(quick_ips)) * quick_n), quick_msg),
         payload_size=opts.payload_size,
     )
-    for p, ip in zip(data.pops, quick_targets):
+    for p, ip in zip(measurable, quick_targets):
         p.stats, p.best_relay = quick.get(ip), ip
         p.relays_alive = 1 if p.alive else 0
 
@@ -228,9 +229,12 @@ def run_check(
                 code = cfg.resolve(sel.pop)
                 if data.pop(code):
                     deep.append(code)
-    deep += [p.code for p in data.alive_pops()[: opts.deep_pops]]
-    deep += [p.code for p in sorted((p for p in data.pops if p.distance_km is not None), key=lambda p: p.distance_km)[:3]]
-    deep = list(dict.fromkeys(deep))
+    usable = [p for p in data.pops if not is_china_pop(p.desc)]
+    deep += [p.code for p in sorted((p for p in usable if p.alive), key=lambda p: p.stats.median)[: opts.deep_pops]]
+    deep += [p.code for p in sorted((p for p in usable if p.distance_km is not None), key=lambda p: p.distance_km)[:3]]
+    deep = [c for c in dict.fromkeys(deep) if data.pop(c) and not is_china_pop(data.pop(c).desc)]
+    if data.pop("vie") and cfg.pops["vie"].relays and "vie" not in deep:
+        deep.insert(0, "vie")
 
     status(f"Подробный замер {len(deep)} ближайших POP'ов (все релеи, {opts.samples} пакетов) и опорных узлов…")
     targets = [r.ip for code in deep for r in cfg.pops[code].relays] + list(opts.anchors.values())
@@ -261,7 +265,8 @@ def run_check(
                     trace_targets.append((s.primary.ip, f"релей матча {s.primary.relay}"))
         alive_deep = [p for p in data.alive_pops() if p.deep]
         by_distance = sorted((p for p in alive_deep if p.distance_km is not None), key=lambda p: p.distance_km)
-        for p in (alive_deep[: opts.trace_pops] + by_distance[:1]):
+        by_excess = sorted((p for p in alive_deep if p.excess_ms is not None), key=lambda p: p.excess_ms, reverse=True)
+        for p in (alive_deep[: opts.trace_pops] + by_distance[:1] + by_excess[:1]):
             trace_targets.append((p.best_relay, f"SDR {p.code} — {p.desc}"))
         seen: set[str] = set()
         planned = []

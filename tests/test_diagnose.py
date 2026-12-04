@@ -55,6 +55,13 @@ def test_game_ping_vs_ideal():
     assert v.blame == "sdr"
 
 
+def test_china_pops_are_replaced_by_vienna():
+    data, _ = _run("ok")
+    shown = [p.code for p in data.pops if p.deep or (p.stats and p.stats.sent)]
+    assert "vie" in shown
+    assert not any("(china)" in p.desc.lower() for p in data.pops if p.stats and p.stats.sent)
+
+
 def test_reports_render():
     data, v = _run("sdr")
     html = render_html(data, v)

@@ -14,6 +14,7 @@ from rich.text import Text
 
 from sdrdoctor import __version__
 from sdrdoctor.checker import CheckData, PopProbe
+from sdrdoctor.config import is_china_pop
 from sdrdoctor.diagnose import BLAME_NAMES, Verdict
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.trace import SEGMENT_NAMES, TraceResult
@@ -46,9 +47,13 @@ def _short_city(desc: str) -> str:
 
 
 def _pops_for_table(data: CheckData, limit: int = 14) -> list[PopProbe]:
-    deep = [p for p in data.pops if p.deep]
-    rest = sorted((p for p in data.pops if p.alive and not p.deep), key=lambda p: p.stats.median)
+    visible = [p for p in data.pops if not is_china_pop(p.desc)]
+    deep = [p for p in visible if p.deep]
+    rest = sorted((p for p in visible if p.alive and not p.deep), key=lambda p: p.stats.median)
     rows = sorted(deep, key=lambda p: (not p.alive, p.stats.median if p.alive else 1e9)) + rest
+    vie = next((p for p in visible if p.code == "vie"), None)
+    if vie is not None and all(p.code != "vie" for p in rows):
+        rows = [vie, *rows]
     return rows[:limit]
 
 

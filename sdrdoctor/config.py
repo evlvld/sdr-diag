@@ -44,6 +44,11 @@ class Pop:
         return _city_of(self.desc)
 
 
+def is_china_pop(desc: str) -> bool:
+    """Alibaba/Tencent China POPs. They are not used; Vienna is measured instead."""
+    return "(china)" in desc.lower()
+
+
 def _city_of(desc: str) -> str:
     name = desc.split("(")[0]
     for word in _PROVIDER_WORDS:

@@ -14,7 +14,7 @@ from rich.table import Table
 from rich.text import Text
 
 from sdrdoctor.asn import is_private
-from sdrdoctor.config import SdrConfig
+from sdrdoctor.config import SdrConfig, is_china_pop
 from sdrdoctor.icmp import Pinger, probe_many, run_series
 from sdrdoctor.netinfo import lan_dot1
 from sdrdoctor.stats import ProbeStats
@@ -58,11 +58,14 @@ def pick_targets(pinger: Pinger, cfg: SdrConfig, anchors: dict[str, str], pops: 
                 alive = [ip for ip in ips if st[ip].alive]
                 chosen[pop.code] = min(alive, key=lambda ip: st[ip].median) if alive else ips[0]
     else:
-        first = {p.code: p.relays[0].ip for p in cfg.relay_pops()}
+        first = {p.code: p.relays[0].ip for p in cfg.relay_pops() if not is_china_pop(p.desc)}
         st = probe_many(pinger, list(first.values()), 3, 0, timeout)
         ranked = sorted((c for c, ip in first.items() if st[ip].alive), key=lambda c: st[first[c]].median)
         for c in ranked[:count]:
             chosen[c] = first[c]
+        vie = cfg.pop("vie")
+        if vie and vie.relays and "vie" not in chosen:
+            chosen["vie"] = vie.relays[0].ip
     return MonitorTargets(gateway, anchors, chosen)
 
 
