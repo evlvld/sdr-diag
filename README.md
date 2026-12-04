@@ -76,9 +76,14 @@ python -m pip install .
 
 ### 1. Подготовить CS2 (один раз)
 
-Steam → CS2 → Свойства → Параметры запуска: добавьте `-condebug`. Консоль тогда пишется в
-`...\steamapps\common\Counter-Strike Global Offensive\game\csgo\console.log`; утилита найдёт его сама.
-Включите консоль в настройках игры.
+Steam → CS2 → Свойства → Параметры запуска: добавьте `-condebug`. Консоль пишется в
+`game\csgo\console.log`. Утилита проверяет оба стандартных пути и, если файла нет, пропускает этот этап:
+
+`C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\console.log`
+
+`D:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\console.log`
+
+В отчёте это отдельная опция: «Логи CS2: есть» или «Логи CS2: нет». Включите консоль в настройках игры.
 
 ### 2. Поймать данные
 
@@ -86,6 +91,8 @@ Steam → CS2 → Свойства → Параметры запуска: доб
 `Ping measurement completed` и отменить поиск.
 
 ### 3. Запустить проверку
+
+Если размер пакетов не задан флагом, программа спрашивает в консоли: **1** — тяжёлые (1400 байт), **2** — обычные (32 байта). Enter — это 2.
 
 ```bash
 sdr-analyse                      # то же, что sdr-analyse check

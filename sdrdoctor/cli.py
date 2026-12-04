@@ -33,23 +33,50 @@ def _anchors(values: list[str] | None) -> dict[str, str]:
     return out
 
 
+def _ask_payload(args) -> None:
+    """Спросить 1/2 в консоли, если размер ещё не задан флагом."""
+    if args.heavy or args.size != 32 or not sys.stdin.isatty():
+        return
+    console.print("Размер ICMP-пакетов:")
+    console.print("  [bold]1[/] — тяжёлые, 1400 байт (потери на загруженном канале видны сразу)")
+    console.print("  [bold]2[/] — обычные, 32 байта")
+    while True:
+        answer = console.input("Выбор (1 или 2) [2]: ").strip()
+        if answer in ("", "2"):
+            return
+        if answer == "1":
+            args.heavy = True
+            return
+        console.print("Введите 1 или 2.")
+
+
 def _load_steam(args) -> tuple[SteamLog | None, float | None]:
     if getattr(args, "no_console_log", False):
+        console.print("Логи CS2: нет — этап пропущен.")
         return None, None
     path = args.console_log
     if not path:
-        found = find_console_logs()
+        try:
+            found = find_console_logs()
+        except OSError:
+            found = []
         if not found:
+            console.print("Логи CS2: нет — этап разбора console.log пропущен.")
             return None, None
         path = str(found[0])
-    try:
-        log = read_console_log(path)
-    except OSError as e:
-        console.print(f"[yellow]Не удалось прочитать {path}: {e}[/]")
+    log_path = Path(path)
+    if not log_path.is_file():
+        console.print(f"Логи CS2: нет ({path}) — этап пропущен.")
         return None, None
-    age = time.time() - Path(path).stat().st_mtime
+    try:
+        log = read_console_log(log_path)
+        age = time.time() - log_path.stat().st_mtime
+    except OSError:
+        console.print(f"Логи CS2: нет ({path}) — этап пропущен.")
+        return None, None
+    console.print(f"Логи CS2: есть — {path}")
     if not log.has_ping_data and not log.sessions:
-        console.print(f"[yellow]В {path} нет строк SteamNetSockets — откройте консоль CS2 и начните поиск матча.[/]")
+        console.print("В логе нет строк SteamNetSockets. Откройте консоль CS2 и начните поиск матча.")
     return log, age
 
 
@@ -122,6 +149,8 @@ def cmd_check(args) -> int:
     steam, age = _load_steam(args)
     client = _client(args)
     resolver = NullResolver() if args.offline else RipeStatResolver()
+    _ask_payload(args)
+
     def go(on_progress):
         return run_check(pinger, cfg, _options(args), resolver, client, steam, age, on_progress=on_progress)
 

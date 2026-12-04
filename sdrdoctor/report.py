@@ -66,6 +66,13 @@ def _session_rows(verdict: Verdict) -> list[list[str]]:
     return rows
 
 
+def logs_option(data: CheckData) -> str:
+    """Явная опция отчёта: удалось ли прочитать console.log CS2."""
+    if data.steam and (data.steam.path or data.steam.has_ping_data or data.steam.sessions):
+        return "Логи CS2: есть"
+    return "Логи CS2: нет"
+
+
 def _client_line(data: CheckData) -> str:
     parts = []
     c = data.client
@@ -98,7 +105,9 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         Group(
             Text(verdict.headline, style=f"bold {style}"),
             Text(verdict.summary),
-            Text.from_markup(f"[grey62]Уверенность: {verdict.confidence}.  Баллы: {scores}[/]"),
+            Text.from_markup(
+                f"[grey62]Уверенность: {verdict.confidence}.  {logs_option(data)}.  Баллы: {scores}[/]"
+            ),
         ),
         title="ЗАКЛЮЧЕНИЕ", border_style=style, padding=(1, 2),
     ))
@@ -454,6 +463,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         f"<div>{_e(verdict.summary)}</div>",
         "<div class='scores'>",
         f"<span class='chip'>Уверенность: {_e(verdict.confidence)}</span>",
+        f"<span class='chip'>{_e(logs_option(data))}</span>",
         *[f"<span class='chip'>{_e(BLAME_NAMES[k])}: {v}</span>" for k, v in verdict.scores.items()],
         "</div></section>",
     ]

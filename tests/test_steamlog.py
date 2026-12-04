@@ -1,6 +1,12 @@
 from pathlib import Path
 
-from sdrdoctor.steamlog import parse_console_log, parse_location_string, read_console_log
+from sdrdoctor.steamlog import (
+    CS2_CONSOLE_TAIL,
+    parse_console_log,
+    parse_location_string,
+    read_console_log,
+    windows_cs2_console_candidates,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "console_us.log"
 
@@ -47,3 +53,10 @@ def test_primary_switch_counting():
     log = parse_console_log(text)
     assert log.sessions[0].primary_switches == 2
     assert log.sessions[0].primary.pop == "sto"
+
+
+def test_windows_cs2_console_paths():
+    texts = [str(p).replace("/", "\\") for p in windows_cs2_console_candidates()]
+    assert texts[0].startswith("C:") and texts[1].startswith("D:")
+    for text in texts:
+        assert text.endswith("\\".join(CS2_CONSOLE_TAIL))

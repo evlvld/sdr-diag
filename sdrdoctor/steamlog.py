@@ -335,11 +335,38 @@ def _steam_roots() -> list[Path]:
     return list(dict.fromkeys(libs))
 
 
+# game/csgo/console.log появляется, когда CS2 запущен с -condebug.
+CS2_CONSOLE_TAIL = (
+    "steamapps", "common", "Counter-Strike Global Offensive", "game", "csgo", "console.log",
+)
+
+
+def windows_cs2_console_candidates() -> list[Path]:
+    """Стандартные установки Steam на C: и D:, без обращения к диску."""
+    roots = (
+        r"C:\Program Files (x86)\Steam",
+        r"D:\Program Files (x86)\Steam",
+    )
+    return [Path(root).joinpath(*CS2_CONSOLE_TAIL) for root in roots]
+
+
 def find_console_logs() -> list[Path]:
-    found = []
+    candidates: list[Path] = []
+    if sys.platform.startswith("win"):
+        candidates.extend(windows_cs2_console_candidates())
     for lib in _steam_roots():
-        p = lib / "steamapps" / "common" / "Counter-Strike Global Offensive" / "game" / "csgo" / "console.log"
-        if p.exists():
-            found.append(p)
+        candidates.append(lib.joinpath(*CS2_CONSOLE_TAIL))
+    found: list[Path] = []
+    seen: set[str] = set()
+    for p in candidates:
+        key = os.path.normcase(str(p))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if p.is_file():
+                found.append(p)
+        except OSError:
+            continue
     found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     return found
