@@ -66,6 +66,7 @@ python -m pip install .
 
 Без Python на ПК удобнее один `.exe`: на любой Windows-машине выполните
 `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1`, получится `dist\sdr-analyse.exe`.
+Иконка файла всегда `assets/sdr-analyse.ico`. Сборка без неё останавливается.
 Его можно просто запустить двойным кликом: будет полная проверка, окно не закроется само.
 
 На Windows ICMP и трассировка работают без прав администратора (через тот же API, что `ping`/`tracert`).
