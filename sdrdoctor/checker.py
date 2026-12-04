@@ -158,6 +158,26 @@ class CheckData:
         return sorted((p for p in self.pops if p.alive), key=lambda p: p.stats.median)
 
 
+def usable_nearby_codes(pops, best_median: float | None, limit: int = 3) -> list[str]:
+    """Closest POPs by map distance, skipping ones the route reaches much slower than the best.
+
+    Krasnoyarsk is closer to Seoul than to Stockholm, but the real ping to Seoul is ~235 ms
+    and to Stockholm ~69 ms. A detailed probe of that 'nearby' POP is noise.
+    """
+    near = sorted(
+        (p for p in pops if p.distance_km is not None and p.alive and p.stats and p.stats.median is not None),
+        key=lambda p: p.distance_km,
+    )
+    picked: list[str] = []
+    for p in near:
+        if best_median is not None and p.stats.median > best_median + max(40.0, 0.5 * best_median):
+            continue
+        picked.append(p.code)
+        if len(picked) >= limit:
+            break
+    return picked
+
+
 def _best_relay(stats: dict[str, ProbeStats], ips: list[str]) -> tuple[str | None, ProbeStats | None, int]:
     alive = [(ip, stats[ip]) for ip in ips if ip in stats and stats[ip].alive]
     if not alive:
@@ -228,8 +248,10 @@ def run_check(
                 code = cfg.resolve(sel.pop)
                 if data.pop(code):
                     deep.append(code)
-    deep += [p.code for p in data.alive_pops()[: opts.deep_pops]]
-    deep += [p.code for p in sorted((p for p in data.pops if p.distance_km is not None), key=lambda p: p.distance_km)[:3]]
+    alive_ranked = data.alive_pops()
+    best_median = alive_ranked[0].stats.median if alive_ranked else None
+    deep += [p.code for p in alive_ranked[: opts.deep_pops]]
+    deep += usable_nearby_codes(data.pops, best_median, 3)
     deep = list(dict.fromkeys(deep))
 
     status(f"Подробный замер {len(deep)} ближайших POP'ов (все релеи, {opts.samples} пакетов) и опорных узлов…")
@@ -260,7 +282,11 @@ def run_check(
                 if s.primary:
                     trace_targets.append((s.primary.ip, f"релей матча {s.primary.relay}"))
         alive_deep = [p for p in data.alive_pops() if p.deep]
-        by_distance = sorted((p for p in alive_deep if p.distance_km is not None), key=lambda p: p.distance_km)
+        best_median = alive_deep[0].stats.median if alive_deep else None
+        by_distance = [
+            p for p in sorted((p for p in alive_deep if p.distance_km is not None), key=lambda p: p.distance_km)
+            if best_median is None or p.stats.median <= best_median + max(40.0, 0.5 * best_median)
+        ]
         by_excess = sorted((p for p in alive_deep if p.excess_ms is not None), key=lambda p: p.excess_ms, reverse=True)
         for p in (alive_deep[: opts.trace_pops] + by_distance[:1] + by_excess[:1]):
             trace_targets.append((p.best_relay, f"SDR {p.code} — {p.desc}"))

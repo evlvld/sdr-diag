@@ -50,6 +50,8 @@ def _pops_for_table(data: CheckData, limit: int = 14) -> list[PopProbe]:
     # Китайские POP'ы измеряются, но в сводную таблицу не попадают: от Европы они далеко
     # и забивают список строк, не добавляя вывода.
     visible = [p for p in data.pops if not is_china_pop(p.desc)]
+    # Далекий по факту POP (Сеул из Красноярска: 235 мс при гео-норме 58) не занимает строки сводки.
+    visible = [p for p in visible if p.excess_ms is None or p.excess_ms < 80 or p.deep]
     deep = [p for p in visible if p.deep]
     rest = sorted((p for p in visible if p.alive and not p.deep), key=lambda p: p.stats.median)
     rows = sorted(deep, key=lambda p: (not p.alive, p.stats.median if p.alive else 1e9)) + rest
