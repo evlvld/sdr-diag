@@ -186,7 +186,7 @@ def _check_pops(data: CheckData, out: list[Finding]) -> None:
             blame = _segment_blame(t.worst_jump["segment"])
             j = t.worst_jump
             where = f" Основной скачок +{j['delta_ms']:.0f} мс — {_hop_desc(j)}."
-        rows = ", ".join(f"{p.code} {p.stats.min:.0f} мс (норма ≈{p.reasonable_ms:.0f})" for p in bad)
+        rows = ", ".join(f"{p.code} {p.stats.min:.0f} мс (гео-норма ≈{p.reasonable_ms:.0f})" for p in bad)
         sev = 3 if worst.excess_ms > 50 else 2
         title = ("Задержка набегает внутри сети Valve" if blame == "sdr"
                  else "Кривой маршрут от провайдера до ближайших серверов Valve")
@@ -414,7 +414,7 @@ def _check_game_ping(data: CheckData, cfg: SdrConfig, out: list[Finding]) -> Non
     elif p and p.excess_ms is not None and p.excess_ms > 25:
         out.append(Finding("isp", 2, "Пинг в игре соответствует каналу — канал и есть проблема",
                            f"В игре {g} мс ≈ лучший путь {ideal:.0f} мс, но уже до входа {entry} {p.stats.min:.0f} мс "
-                           f"при норме ≈{p.reasonable_ms:.0f} мс по расстоянию.", {"game_ping": g, "ideal": round(ideal, 1)}))
+                           f"при гео-норме ≈{p.reasonable_ms:.0f} мс для координат этого IP.", {"game_ping": g, "ideal": round(ideal, 1)}))
 
 
 # --------------------------------------------------------------------------- verdict

@@ -1,12 +1,24 @@
 import pytest
 
 from sdrdoctor.config import load_config
+from sdrdoctor.geo import haversine_km, reasonable_rtt
 from sdrdoctor.icmp import HEAVY_PAYLOAD, clamp_payload
 from sdrdoctor.mikrotik import render_rsc
 from sdrdoctor.monitor import lan_loss_summary, lan_probe_count
 from sdrdoctor.netinfo import dot1_address
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.trace import Hop, analyze_hops, classify_segments, parse_traceroute_output
+
+
+def test_stockholm_geo_norm_is_not_a_fixed_40ms():
+    sto = load_config(offline=True).pop("sto")
+    moscow = haversine_km(55.7558, 37.6173, sto.lat, sto.lon)
+    novosibirsk = haversine_km(55.0084, 82.9357, sto.lat, sto.lon)
+    moscow_ms = reasonable_rtt(moscow)
+    nsk_ms = reasonable_rtt(novosibirsk)
+    assert moscow_ms < 35
+    assert nsk_ms > moscow_ms + 30
+    assert abs(moscow_ms - 40) > 5
 
 
 def test_heavy_payload_stays_in_one_ethernet_frame():

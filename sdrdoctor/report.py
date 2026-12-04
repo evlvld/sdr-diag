@@ -66,6 +66,19 @@ def _session_rows(verdict: Verdict) -> list[list[str]]:
     return rows
 
 
+def geo_norm_note(data: CheckData) -> str | None:
+    """Expected Stockholm RTT from this IP's coordinates. It is not a fixed 40 ms."""
+    client = data.client
+    if client is None or client.lat is None:
+        return None
+    sto = data.pop("sto")
+    place = client.city or client.country or client.ip or "этой точки"
+    if sto is None or sto.reasonable_ms is None or sto.distance_km is None:
+        return f"Гео-норма считается от координат {place} отдельно для каждого POP."
+    return (f"Гео-норма от {place}: Стокгольм {sto.reasonable_ms:.0f} мс на {sto.distance_km:.0f} км. "
+            f"Для другой точки это другое число, не фиксированные 40 мс.")
+
+
 def logs_option(data: CheckData) -> str:
     """Явная опция отчёта: удалось ли прочитать console.log CS2."""
     if data.steam and (data.steam.path or data.steam.has_ping_data or data.steam.sessions):
@@ -143,7 +156,7 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         ))
 
     wide = console.width >= 118
-    cols = ["POP", "Город", "км", "норма", "min", "мед", "p95", "max", "джит", "потери", "релеи", "UDP", "Steam", "лишн"]
+    cols = ["POP", "Город", "км", "гео", "min", "мед", "p95", "max", "джит", "потери", "релеи", "UDP", "Steam", "лишн"]
     if not wide:
         cols = [c for c in cols if c not in ("Город", "p95", "max", "Steam", "релеи")]
     t = Table(title="POP'ы Steam Datagram Relay (ICMP до лучшего релея, мс)", title_justify="left",
@@ -162,7 +175,7 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
             "POP": p.code + ("" if p.deep else "*"),
             "Город": _short_city(p.desc)[:18],
             "км": _n(p.distance_km),
-            "норма": _n(p.reasonable_ms),
+            "гео": _n(p.reasonable_ms),
             "min": _n(st.min if alive else None, 1),
             "мед": _n(st.median if alive else None, 1),
             "p95": _n(st.p95 if alive else None, 1),
@@ -179,11 +192,13 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         }
         t.add_row(*(cells[c] for c in cols))
     console.print(t)
-    console.print(Text("* — быстрый замер (мало пакетов), «релеи» тогда 0/N или 1/N. «норма» — что даёт приличный "
-                       "провайдер на таком расстоянии; «лишн» = min − норма. Джиттер — среднее изменение задержки "
-                       "между соседними ответами: зелёный спокойно, жёлтый заметно, красный уже ломает игру. "
-                       "UDP — пинг, который намерил сам Steam.",
+    console.print(Text("* — быстрый замер (мало пакетов), «релеи» тогда 0/N или 1/N. «гео» — средний RTT, который "
+                       "даёт расстояние от координат вашего IP до этого POP, а не общая константа вроде 40 мс до "
+                       "Стокгольма. «лишн» = min − гео. Джиттер — скачок между соседними ответами.",
                        style="grey50"))
+    geo = geo_norm_note(data)
+    if geo:
+        console.print(Text(geo, style="grey62"))
 
     t = Table(title="Опорные узлы", title_justify="left")
     for col in ("Узел", "IP", "min", "медиана", "p95", "max", "джиттер", "потери", "пакеты"):
@@ -401,7 +416,7 @@ def _summary_cards(data: CheckData) -> str:
             f"<div class='card'><div class='k'>Лучший POP · {_e(p.code)}</div>"
             f"<div class='v'>{_n(p.stats.median, 0)} мс</div>"
             f"<div class='s'>min {_n(p.stats.min, 1)} · лишнее <span class='{ex_cls}'>{_n(ex)}</span> · "
-            f"норма {_n(p.reasonable_ms)} · {_n(p.distance_km)} км · релеев {p.relays_alive}/{p.relays_total}</div></div>"
+            f"гео {_n(p.reasonable_ms)} · {_n(p.distance_km)} км · релеев {p.relays_alive}/{p.relays_total}</div></div>"
         )
     jitters = []
     if gw and gw.jitter is not None:
@@ -516,10 +531,13 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
             _e(p.best_relay), _n(p.steam_direct), _e(route),
         ])
     out.append("<h2>POP'ы Steam Datagram Relay</h2>")
-    out.append(_table(["POP", "Город", "км", "норма", "лишнее", "min", "медиана", "p95", "max", "джиттер", "потери",
+    out.append(_table(["POP", "Город", "км", "гео", "лишнее", "min", "медиана", "p95", "max", "джиттер", "потери",
                        "релеи", "лучший релей", "Steam UDP", "Steam маршрут"], rows, {0, 1, 12, 14}))
+    note = geo_norm_note(data)
+    if note:
+        out.append(f"<div class='muted'>{_e(note)}</div>")
     out.append("<div class='muted'>* — быстрый замер одного релея, колонка «релеи» тогда 0/N или 1/N. "
-               "«норма» — задержка приличного провайдера на таком расстоянии; «лишнее» = min − норма. "
+               "«гео» — средний RTT по расстоянию от координат вашего IP; «лишнее» = min − гео. "
                "В «потерях» второе число — сколько ответов пришло из отправленных.</div>")
 
     arows = []
