@@ -194,7 +194,7 @@ def _cache_path(appid: int) -> Path:
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return base / "sdr-doctor" / f"sdr_config_{appid}.json"
+    return base / "sdr-analyse" / f"sdr_config_{appid}.json"
 
 
 def _bundled() -> dict:
@@ -214,7 +214,7 @@ def load_config(appid: int = CS2_APPID, offline: bool = False, timeout: float = 
     if not offline:
         try:
             req = urllib.request.Request(
-                SDR_CONFIG_URL.format(appid=appid), headers={"User-Agent": "sdr-doctor"}
+                SDR_CONFIG_URL.format(appid=appid), headers={"User-Agent": "sdr-analyse"}
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))

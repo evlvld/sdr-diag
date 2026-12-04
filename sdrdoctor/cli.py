@@ -175,7 +175,7 @@ def cmd_monitor(args) -> int:
         run_monitor(pinger, targets, out, console, args.every, args.samples, args.interval, args.timeout,
                     args.duration * 60 if args.duration else None, log)
     except KeyboardInterrupt:
-        console.print(f"\nОстановлено. Анализ: [bold]sdr-doctor analyze {out}[/]")
+        console.print(f"\nОстановлено. Анализ: [bold]sdr-analyse analyze {out}[/]")
     return 0
 
 
@@ -227,7 +227,7 @@ def _check_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-console-log", action="store_true", help="не читать лог CS2")
     p.add_argument("--server-pop", metavar="КОД", help="POP сервера матча (sto, waw, fra…), если знаете")
     p.add_argument("--game-ping", type=int, metavar="МС", help="пинг, который показывала игра")
-    p.add_argument("--location", metavar="ШИР,ДОЛ", help="координаты клуба, если геолокация по IP врёт")
+    p.add_argument("--location", metavar="ШИР,ДОЛ", help="координаты точки замера, если геолокация по IP неверна")
     p.add_argument("--pops", metavar="a,b", help="обязательно подробно проверить эти POP'ы")
     p.add_argument("--top", type=int, default=6, help="сколько ближайших POP'ов мерить подробно")
     p.add_argument("--no-trace", action="store_true", help="без трассировок (быстрее, но без локализации)")
@@ -237,10 +237,10 @@ def _check_args(p: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="sdr-doctor",
-        description="Кто виноват в пинге CS2: Steam Datagram Relay или провайдер.",
+        prog="sdr-analyse",
+        description="Диагностика пинга CS2: локальная сеть, провайдер или Steam Datagram Relay.",
     )
-    ap.add_argument("--version", action="version", version=f"sdr-doctor {__version__}")
+    ap.add_argument("--version", action="version", version=f"sdr-analyse {__version__}")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("check", help="полная диагностика (по умолчанию)")

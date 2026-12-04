@@ -1,4 +1,4 @@
-"""Synthetic network for `sdr-doctor demo` and tests.
+"""Synthetic network for `sdr-analyse demo` and tests.
 
 Models a club in Moscow: LAN -> ISP -> transit -> Valve edge -> relay, plus
 anycast anchors inside the ISP. Each scenario breaks one segment so the
@@ -17,7 +17,7 @@ from sdrdoctor.icmp import Echo, Pinger
 
 SCENARIOS = {
     "ok": "всё в порядке",
-    "lan": "потери и скачки внутри клуба (до роутера)",
+    "lan": "потери и скачки на локальном участке (до роутера)",
     "isp": "провайдер отдаёт трафик до Valve через плохой аплинк",
     "dpi": "провайдер режет/шейпит игровой UDP (ICMP при этом в норме)",
     "sdr": "сеть нормальная, но SDR ведёт матч через дальний релей",

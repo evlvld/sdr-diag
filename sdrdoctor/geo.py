@@ -54,7 +54,7 @@ def parse_location(text: str) -> tuple[float, float]:
 def lookup_client(timeout: float = 6.0) -> ClientInfo | None:
     """Public IP, approximate location and ISP ASN via ipwho.is (no key needed)."""
     try:
-        req = urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "sdr-doctor"})
+        req = urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "sdr-analyse"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             d = json.loads(resp.read().decode("utf-8"))
     except (OSError, ValueError):

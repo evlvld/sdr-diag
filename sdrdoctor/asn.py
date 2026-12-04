@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 from sdrdoctor.config import VALVE_ASN
 
-_NET_INFO = "https://stat.ripe.net/data/network-info/data.json?resource={ip}&sourceapp=sdr-doctor"
-_AS_INFO = "https://stat.ripe.net/data/as-overview/data.json?resource=AS{asn}&sourceapp=sdr-doctor"
+_NET_INFO = "https://stat.ripe.net/data/network-info/data.json?resource={ip}&sourceapp=sdr-analyse"
+_AS_INFO = "https://stat.ripe.net/data/as-overview/data.json?resource=AS{asn}&sourceapp=sdr-analyse"
 
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
@@ -57,7 +57,7 @@ class RipeStatResolver(AsnResolver):
 
     def _get(self, url: str) -> dict | None:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "sdr-doctor"})
+            req = urllib.request.Request(url, headers={"User-Agent": "sdr-analyse"})
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return json.loads(resp.read().decode("utf-8")).get("data")
         except (OSError, ValueError):

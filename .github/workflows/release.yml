@@ -20,21 +20,23 @@ jobs:
         run: |
           python -m pip install -e ".[dev]"
           python -m pytest -q
-      - name: Build sdr-doctor.exe
+      - name: Build sdr-analyse.exe
         run: |
           python -m pip install pyinstaller
-          pyinstaller --noconfirm --onefile --console --name sdr-doctor --paths . `
+          pyinstaller --noconfirm --onefile --console --name sdr-analyse --paths . `
             --collect-data sdrdoctor --collect-submodules sdrdoctor --collect-submodules rich `
             sdrdoctor/__main__.py
-          dist\sdr-doctor.exe --version
-          dist\sdr-doctor.exe demo --scenario sdr --brief --no-save
+          dist\sdr-analyse.exe --version
+          dist\sdr-analyse.exe demo --scenario sdr --brief --no-save
       - uses: actions/upload-artifact@v4
         with:
-          name: sdr-doctor-windows
-          path: dist/sdr-doctor.exe
+          name: sdr-analyse-windows
+          path: dist/sdr-analyse.exe
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/sdr-doctor.exe
+          files: |
+            dist/sdr-analyse.exe
+            scripts/mikrotik-loss.rsc
           generate_release_notes: true

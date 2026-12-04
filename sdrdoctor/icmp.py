@@ -105,7 +105,7 @@ class WindowsPinger(Pinger):
         if not handle or handle == ct.c_void_p(-1).value:
             return Echo("error")
         try:
-            payload = b"sdr-doctor".ljust(32, b".")
+            payload = b"sdr-analyse".ljust(32, b".")
             data = ct.create_string_buffer(payload, len(payload))
             opts = self._Opt(Ttl=ttl or 128)
             size = ct.sizeof(self._Reply) + len(payload) + 8 + 256
