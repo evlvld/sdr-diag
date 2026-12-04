@@ -82,7 +82,7 @@ def _client_line(data: CheckData) -> str:
 
 
 def render_console(data: CheckData, verdict: Verdict, console: Console, show_traces: bool = True) -> None:
-    console.rule(f"[bold]SDR Doctor {__version__}[/] — кто виноват в пинге CS2")
+    console.rule(f"[bold]SDR Doctor {__version__}[/] — диагностика пинга CS2")
     console.print(Text(_client_line(data), style="grey62"))
     style = BLAME_STYLE.get(verdict.blame, "white")
     scores = "   ".join(f"{BLAME_NAMES[k]}: [bold]{v}[/]" for k, v in verdict.scores.items())
@@ -92,7 +92,7 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
             Text(verdict.summary),
             Text.from_markup(f"[grey62]Уверенность: {verdict.confidence}.  Баллы: {scores}[/]"),
         ),
-        title="ВЕРДИКТ", border_style=style, padding=(1, 2),
+        title="ЗАКЛЮЧЕНИЕ", border_style=style, padding=(1, 2),
     ))
 
     if verdict.findings:
@@ -172,7 +172,7 @@ def render_console(data: CheckData, verdict: Verdict, console: Console, show_tra
         t.add_column(col, justify="left" if col in ("Узел", "IP") else "right")
     rows: list[tuple[str, ProbeStats]] = []
     if data.gateway and data.gateway.stats:
-        label = "Локалка" if (data.gateway.ip or "").endswith(".1") else "Роутер клуба"
+        label = "Локалка" if (data.gateway.ip or "").endswith(".1") else "Роутер"
         rows.append((label, data.gateway.stats))
     rows += list(data.anchors.items())
     for name, st in rows:
@@ -402,7 +402,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         "<!doctype html><html lang='ru'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
         f"<title>SDR Doctor — {_e(verdict.headline)}</title><style>{_CSS}</style></head><body><main>",
-        "<h1>SDR Doctor — кто виноват в пинге CS2</h1>",
+        "<h1>SDR Doctor — диагностика пинга CS2</h1>",
         f"<div class='muted'>{_e(when)} · замер {_dur(data)} · {_e(_client_line(data))}</div>",
         _summary_cards(data),
         f"<section class='verdict' style='--c:{color}'><h3>{_e(verdict.headline)}</h3>",
@@ -469,7 +469,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
 
     arows = []
     if data.gateway and data.gateway.stats:
-        label = "Локалка (x.x.x.1)" if data.gateway.ip.endswith(".1") else "Роутер клуба"
+        label = "Локалка (x.x.x.1)" if data.gateway.ip.endswith(".1") else "Роутер"
         arows.append((label, data.gateway.stats))
     arows += list(data.anchors.items())
     out.append("<h2>Опорные узлы</h2>")
@@ -477,7 +477,7 @@ def render_html(data: CheckData, verdict: Verdict) -> str:
         [_e(n), _e(s.target), _n(s.min, 1), _n(s.median, 1), _n(s.p95, 1), _n(s.max, 1), _n(s.jitter, 1),
          _loss_html(s, s.alive), f"{s.received}/{s.sent}"] for n, s in arows
     ], {0, 1}))
-    out.append("<div class='muted'>Локалка — ping до x.x.x.1, обычный адрес роутера клуба. "
+    out.append("<div class='muted'>Локалка — ping до x.x.x.1, обычный адрес шлюза. "
                "`sdr-doctor monitor` растягивает этот пинг на всю минуту: в отчёте мониторинга потери "
                "уже за минуту, а не за короткую пачку.</div>")
 

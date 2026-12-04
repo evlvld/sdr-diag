@@ -1,4 +1,4 @@
-# Собирает один sdr-doctor.exe для раздачи по ПК клуба (Python на них не нужен).
+# Собирает один sdr-doctor.exe для ПК без установленного Python.
 # Запуск на Windows из корня репозитория:  powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 $ErrorActionPreference = "Stop"
 python -m venv .venv-build
