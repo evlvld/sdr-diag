@@ -40,7 +40,7 @@ def pick_targets(pinger: Pinger, cfg: SdrConfig, anchors: dict[str, str], pops: 
                  count: int = 4, timeout: float = 1.0) -> MonitorTargets:
     hops, _, _ = discover_path(pinger, next(iter(anchors.values())), max_hops=3, timeout=timeout)
     via_trace = hops[0] if hops and hops[0] and is_private(hops[0]) else None
-    # Клубный роутер — это x.x.x.1. Берём его, если он отвечает; иначе первый хоп.
+    # Шлюз локальной сети — это x.x.x.1. Берём его, если он отвечает; иначе первый хоп.
     dot1 = lan_dot1()
     gateway = via_trace
     if dot1 and dot1 != via_trace:
@@ -295,7 +295,7 @@ def analyze_file(path: Path, console: Console) -> dict:
         return {}
     hours, totals, base = classify_records(records)
     t = Table(title=f"Мониторинг {path.name}: {totals['samples']} замеров", title_justify="left", expand=True)
-    for col in ("Час", "Замеров", "Локалка, потери", "Лучший POP, мс", "Опорные, мс", "Сеть клуба",
+    for col in ("Час", "Замеров", "Локалка, потери", "Лучший POP, мс", "Опорные, мс", "Локальная сеть",
                 "Провайдер (всё)", "Только путь к Valve"):
         t.add_column(col, justify="left" if col == "Час" else "right")
     for hour in sorted(hours):
@@ -347,13 +347,13 @@ def analyze_file(path: Path, console: Console) -> dict:
     bad = {k: totals[k] for k in ("lan", "isp", "valve_path")}
     worst = max(bad, key=bad.get)
     msg = {
-        "lan": "Чаще всего деградирует сеть клуба (шлюз).",
+        "lan": "Чаще всего отклонение на локальном участке (шлюз).",
         "isp": "Чаще всего деградирует весь канал провайдера — плохо и до Valve, и до остального интернета.",
         "valve_path": ("Чаще всего плохо только на пути к Valve при нормальном остальном интернете: это либо "
                        "маршрут/аплинк провайдера до Valve, либо сама сеть Valve. Запустите `sdr-doctor check` "
                        "в плохой час — трассировка покажет, в чьей сети набегает задержка."),
     }[worst] if bad[worst] else "Деградаций не зафиксировано."
-    console.print(f"Итого: сеть клуба {100 * bad['lan'] / n:.0f}%, провайдер {100 * bad['isp'] / n:.0f}%, "
+    console.print(f"Итого: локальная сеть {100 * bad['lan'] / n:.0f}%, провайдер {100 * bad['isp'] / n:.0f}%, "
                   f"только путь к Valve {100 * bad['valve_path'] / n:.0f}% замеров. [bold]{msg}[/]")
     if sessions:
         st = Table(title="Матчи, пойманные во время мониторинга", title_justify="left")

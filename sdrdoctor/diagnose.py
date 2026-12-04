@@ -10,7 +10,7 @@ from sdrdoctor.steamlog import Session
 from sdrdoctor.trace import SEGMENT_NAMES, TraceResult
 
 BLAME_NAMES = {
-    "lan": "Локальная сеть клуба",
+    "lan": "Локальная сеть",
     "isp": "Провайдер",
     "sdr": "Steam Datagram Relay / Valve",
     "info": "Инфо",
@@ -101,9 +101,9 @@ def _check_lan(data: CheckData, out: list[Finding]) -> None:
     ev = {"gateway": gw.ip, **st.to_dict()}
     where = f"локалки {gw.ip} (x.x.x.1)" if gw.ip.endswith(".1") else f"шлюза {gw.ip}"
     if st.loss_pct >= 1:
-        out.append(Finding("lan", 3 if st.loss_pct >= 3 else 2, "Потери уже до роутера клуба",
+        out.append(Finding("lan", 3 if st.loss_pct >= 3 else 2, "Потери на локальном участке",
                            f"До {where} теряется {st.loss_pct:.1f}% пакетов ({st.received}/{st.sent}). "
-                           "Дальше этого провайдер и Valve ни при чём: проверьте кабель, порт коммутатора, "
+                           "Участок находится до провайдера и сети Valve: проверьте кабель, порт коммутатора, "
                            "нагрузку на роутер.", ev))
     if (st.spread or 0) >= 15 or (st.jitter or 0) >= 4:
         sev = 3 if (st.spread or 0) >= 30 or (st.jitter or 0) >= 8 else 2
@@ -123,7 +123,7 @@ def _check_anchors(data: CheckData, out: list[Finding]) -> None:
             out.append(Finding("isp" if gw_ok else "info", 2 if gw_ok else 0,
                                "Нет ответа от опорных узлов (1.1.1.1, 8.8.8.8…)",
                                "ICMP наружу не проходит вообще — либо интернет лежит, либо ICMP режется "
-                               "файрволом клуба/провайдера/антивирусом. Метрики ниже могут быть неполными."))
+                               "файрволом локальной сети, провайдера или антивирусом. Метрики ниже могут быть неполными."))
         return
     loss = statistics.median(s.loss_pct for s in alive)
     spread = statistics.median(s.spread or 0 for s in alive)
@@ -141,9 +141,9 @@ def _check_anchors(data: CheckData, out: list[Finding]) -> None:
         note = ""
         if gw_unstable:
             sev = 1
-            note = " Но сеть клуба сама нестабильна — сначала почините её и перепроверьте."
+            note = " Локальная сеть при этом тоже нестабильна — сначала устраните это и повторите проверку."
         out.append(Finding("isp", sev, "Потери у провайдера (до любых сайтов, не только Valve)",
-                           f"До нейтральных узлов теряется {loss:.1f}% пакетов, а до роутера клуба — {gw_loss:.1f}%.{where}{note}",
+                           f"До нейтральных узлов теряется {loss:.1f}% пакетов, а до роутера — {gw_loss:.1f}%.{where}{note}",
                            ev))
     if spread >= 12 and gw_spread < spread / 2:
         out.append(Finding("isp", 2 if spread >= 25 else 1, "Нестабильный канал провайдера",
@@ -232,8 +232,8 @@ def _check_udp_vs_icmp(data: CheckData, out: list[Finding]) -> None:
                        f"{rows}. Это похоже на шейпинг/DPI игрового UDP у провайдера (или на ТСПУ)."
                        + (" Лог CS2 старше 6 часов — сравнение менее надёжно, запустите поиск матча заново." if old else ""),
                        {p.code: {"steam_udp": p.steam_direct, "icmp_min": round(p.stats.min, 1)} for p, _ in worse},
-                       tip="Сначала отключите на роутере клуба QoS/IPS/«игровое ускорение» и проверьте снова. Если не "
-                           "помогло — попросите провайдера вывести UDP 27015–27200 до AS32590 (Valve) из-под шейпинга/DPI."))
+                       tip="Сначала отключите на роутере QoS, IPS и «игровое ускорение» и повторите проверку. Если отклонение "
+                           "сохранится — запросите у провайдера вывод UDP 27015–27200 до AS32590 (Valve) из-под шейпинга или DPI."))
 
 
 def _check_steam_routes(data: CheckData, out: list[Finding]) -> None:
@@ -398,12 +398,12 @@ def _check_game_ping(data: CheckData, cfg: SdrConfig, out: list[Finding]) -> Non
 # --------------------------------------------------------------------------- verdict
 
 _HEADLINES = {
-    "lan": "Проблема внутри клуба — до роутера",
-    "isp": "Виноват провайдер (или его аплинк): до Valve трафик доходит плохо",
-    "sdr": "Виноват Steam Datagram Relay / Valve: маршрут внутри их сети кривой",
-    "mixed": "Проблемы и у провайдера, и у SDR",
-    "ok": "Сеть в норме: ни провайдер, ни SDR сейчас не косячат",
-    "unknown": "Недостаточно данных для вердикта",
+    "lan": "Отклонение на локальном участке, до роутера",
+    "isp": "Отклонение на канале провайдера: путь до Valve хуже ожидаемого",
+    "sdr": "Отклонение в Steam Datagram Relay: маршрут внутри сети Valve отличается от типичного",
+    "mixed": "Отклонения зафиксированы на нескольких участках",
+    "ok": "Показатели в пределах нормы",
+    "unknown": "Недостаточно данных для заключения",
 }
 
 _RECOMMENDATIONS = {

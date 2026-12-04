@@ -227,7 +227,7 @@ def _check_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-console-log", action="store_true", help="не читать лог CS2")
     p.add_argument("--server-pop", metavar="КОД", help="POP сервера матча (sto, waw, fra…), если знаете")
     p.add_argument("--game-ping", type=int, metavar="МС", help="пинг, который показывала игра")
-    p.add_argument("--location", metavar="ШИР,ДОЛ", help="координаты клуба, если геолокация по IP врёт")
+    p.add_argument("--location", metavar="ШИР,ДОЛ", help="координаты точки замера, если геолокация по IP неверна")
     p.add_argument("--pops", metavar="a,b", help="обязательно подробно проверить эти POP'ы")
     p.add_argument("--top", type=int, default=6, help="сколько ближайших POP'ов мерить подробно")
     p.add_argument("--no-trace", action="store_true", help="без трассировок (быстрее, но без локализации)")
@@ -238,7 +238,7 @@ def _check_args(p: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="sdr-doctor",
-        description="Кто виноват в пинге CS2: Steam Datagram Relay или провайдер.",
+        description="Диагностика пинга CS2: локальная сеть, провайдер или Steam Datagram Relay.",
     )
     ap.add_argument("--version", action="version", version=f"sdr-doctor {__version__}")
     sub = ap.add_subparsers(dest="cmd")

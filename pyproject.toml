@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sdr-doctor"
 version = "2.0"
-description = "Диагностика пинга в CS2: виноват Steam Datagram Relay или провайдер"
+description = "Диагностика пинга в CS2: локальная сеть, провайдер или Steam Datagram Relay"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
