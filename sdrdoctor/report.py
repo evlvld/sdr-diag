@@ -279,6 +279,7 @@ def to_json(data: CheckData, verdict: Verdict) -> dict:
         "options": {
             "samples": data.options.samples,
             "interval": data.options.interval,
+            "payload_size": data.options.payload_size,
             "server_pop": data.options.server_pop,
             "game_ping": data.options.game_ping,
         },
@@ -424,7 +425,8 @@ def _summary_cards(data: CheckData) -> str:
         cards.append(
             f"<div class='card'><div class='k'>Замер</div>"
             f"<div class='v'>{_dur(data)}</div>"
-            f"<div class='s'>{data.options.samples} пакетов на POP · ICMP {_e(data.pinger)}</div></div>"
+            f"<div class='s'>{data.options.samples} пакетов на POP · ICMP {_e(data.pinger)} · "
+            f"{data.options.payload_size} байт</div></div>"
         )
     return "<div class='cards'>" + "".join(cards) + "</div>"
 

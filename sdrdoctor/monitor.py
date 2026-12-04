@@ -67,7 +67,7 @@ def pick_targets(pinger: Pinger, cfg: SdrConfig, anchors: dict[str, str], pops: 
 
 
 def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, timeout: float,
-            window_s: float) -> dict:
+            window_s: float, payload_size: int = 32) -> dict:
     """Anchors and POPs are a short burst. Loss to the LAN (.1) is one ping per second for the minute."""
     others = list(t.anchors.values()) + list(t.pops.values())
     holder: dict[str, dict] = {}
@@ -76,7 +76,7 @@ def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, ti
     def burst() -> None:
         try:
             if others:
-                holder["st"] = probe_many(pinger, others, samples, interval, timeout)
+                holder["st"] = probe_many(pinger, others, samples, interval, timeout, payload_size=payload_size)
         except BaseException as exc:
             errors.append(exc)
 
@@ -88,10 +88,10 @@ def _sample(pinger: Pinger, t: MonitorTargets, samples: int, interval: float, ti
         if others:
             th = threading.Thread(target=burst, daemon=True)
             th.start()
-            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0))
+            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0), payload_size=payload_size)
             th.join()
         else:
-            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0))
+            gw_stats = run_series(pinger, t.gateway, lan_n, 1.0, min(timeout, 1.0), payload_size=payload_size)
     else:
         burst()
     if errors:
@@ -124,7 +124,7 @@ def _session_records(path: str, seen: set[str]) -> list[dict]:
 
 def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console: Console, every: float,
                 samples: int, interval: float, timeout: float, duration: float | None,
-                console_log: str | None) -> None:
+                console_log: str | None, payload_size: int = 32) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if targets.gateway and targets.gateway.endswith(".1"):
         lan_note = f"локалка [bold]{targets.gateway}[/] — пинг раз в секунду, потери за каждую минуту"
@@ -142,7 +142,7 @@ def run_monitor(pinger: Pinger, targets: MonitorTargets, out_path: Path, console
     with out_path.open("a", encoding="utf-8") as f:
         while True:
             t0 = time.time()
-            rec = _sample(pinger, targets, samples, interval, timeout, every)
+            rec = _sample(pinger, targets, samples, interval, timeout, every, payload_size)
             if console_log:
                 rec["sessions"] = _session_records(console_log, seen)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")

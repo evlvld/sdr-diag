@@ -1,9 +1,21 @@
+import pytest
+
 from sdrdoctor.config import load_config
+from sdrdoctor.icmp import HEAVY_PAYLOAD, clamp_payload
 from sdrdoctor.mikrotik import render_rsc
 from sdrdoctor.monitor import lan_loss_summary, lan_probe_count
 from sdrdoctor.netinfo import dot1_address
 from sdrdoctor.stats import ProbeStats
 from sdrdoctor.trace import Hop, analyze_hops, classify_segments, parse_traceroute_output
+
+
+def test_heavy_payload_stays_in_one_ethernet_frame():
+    assert clamp_payload(32) == 32
+    assert clamp_payload(HEAVY_PAYLOAD) == 1400
+    with pytest.raises(ValueError):
+        clamp_payload(1473)
+    with pytest.raises(ValueError):
+        clamp_payload(0)
 
 
 def test_dot1_is_the_club_router():

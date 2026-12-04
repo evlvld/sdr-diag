@@ -15,7 +15,7 @@ from sdrdoctor.checker import DEFAULT_ANCHORS, CheckOptions, run_check
 from sdrdoctor.config import load_config
 from sdrdoctor.diagnose import diagnose
 from sdrdoctor.geo import ClientInfo, lookup_client, parse_location
-from sdrdoctor.icmp import get_pinger, probe_many, resolve_host
+from sdrdoctor.icmp import HEAVY_PAYLOAD, clamp_payload, get_pinger, probe_many, resolve_host
 from sdrdoctor.report import render_console, save_reports
 from sdrdoctor.steamlog import SteamLog, find_console_logs, parse_console_log, read_console_log
 
@@ -68,6 +68,7 @@ def _options(args) -> CheckOptions:
         samples=args.samples,
         interval=args.interval,
         timeout=args.timeout,
+        payload_size=clamp_payload(HEAVY_PAYLOAD if getattr(args, "heavy", False) else args.size),
         deep_pops=args.top,
         force_pops=[p.strip() for p in (args.pops or "").split(",") if p.strip()],
         anchors=_anchors(args.anchor),
@@ -152,7 +153,10 @@ def cmd_pops(args) -> int:
     pinger = get_pinger()
     first = {p.code: p.relays[0].ip for p in cfg.relay_pops()}
     with console.status("Пингую по одному релею в каждом POP…"):
-        st = probe_many(pinger, list(first.values()), args.samples, args.interval, args.timeout)
+        st = probe_many(
+            pinger, list(first.values()), args.samples, args.interval, args.timeout,
+            payload_size=clamp_payload(HEAVY_PAYLOAD if args.heavy else args.size),
+        )
     t = Table(title=f"POP'ы SDR (rev {cfg.revision}, {cfg.source})", title_justify="left")
     for col in ("POP", "Где", "релеев", "медиана", "потери", "IP релеев" if args.ips else "заметка"):
         t.add_column(col)
@@ -209,7 +213,8 @@ def cmd_monitor(args) -> int:
         log = str(found[0]) if found else None
     try:
         run_monitor(pinger, targets, out, console, args.every, args.samples, args.interval, args.timeout,
-                    args.duration * 60 if args.duration else None, log)
+                    args.duration * 60 if args.duration else None, log,
+                    clamp_payload(HEAVY_PAYLOAD if args.heavy else args.size))
     except KeyboardInterrupt:
         console.print(f"\nОстановлено. Анализ: [bold]sdr-analyse analyze {out}[/]")
     return 0
@@ -251,6 +256,9 @@ def cmd_mikrotik(args) -> int:
 def _common(p: argparse.ArgumentParser, samples: int = 60) -> None:
     p.add_argument("--samples", type=int, default=samples, help=f"пакетов на цель (по умолчанию {samples})")
     p.add_argument("--interval", type=float, default=0.5, help="интервал между пакетами, с")
+    p.add_argument("--size", type=int, default=32, help="размер ICMP-данных, байт (8–1472, по умолчанию 32)")
+    p.add_argument("--heavy", action="store_true",
+                   help=f"тяжелые пакеты {HEAVY_PAYLOAD} байт: потери на загруженном канале видны сразу")
     p.add_argument("--timeout", type=float, default=1.0, help="таймаут ответа, с")
     p.add_argument("--offline", action="store_true", help="не ходить в интернет за конфигом/ASN/геолокацией")
     p.add_argument("--anchor", action="append", metavar="ИМЯ=ХОСТ", help="свой опорный узел (можно несколько раз)")

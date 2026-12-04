@@ -23,6 +23,14 @@ from dataclasses import dataclass
 from sdrdoctor.stats import ProbeStats
 
 IS_WINDOWS = sys.platform.startswith("win")
+DEFAULT_PAYLOAD = 32
+HEAVY_PAYLOAD = 1400  # 20 IP + 8 ICMP + 1400 = 1428, один кадр Ethernet 1500
+
+
+def clamp_payload(size: int) -> int:
+    if size < 8 or size > 1472:
+        raise ValueError("размер ICMP-данных должен быть от 8 до 1472 байт, чтобы пакет не фрагментировался")
+    return size
 
 
 @dataclass
@@ -36,7 +44,8 @@ class Pinger:
     name = "base"
     can_trace = False
 
-    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None) -> Echo:
+    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None,
+             payload_size: int = DEFAULT_PAYLOAD) -> Echo:
         raise NotImplementedError
 
 
@@ -96,7 +105,8 @@ class WindowsPinger(Pinger):
             wintypes.DWORD,
         ]
 
-    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None) -> Echo:
+    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None,
+             payload_size: int = DEFAULT_PAYLOAD) -> Echo:
         ct = self._ct
         try:
             dest = struct.unpack("=I", socket.inet_aton(addr))[0]
@@ -106,7 +116,7 @@ class WindowsPinger(Pinger):
         if not handle or handle == ct.c_void_p(-1).value:
             return Echo("error")
         try:
-            payload = b"sdr-analyse".ljust(32, b".")
+            payload = b"sdr-analyse".ljust(payload_size, b".")[:payload_size]
             data = ct.create_string_buffer(payload, len(payload))
             opts = self._Opt(Ttl=ttl or 128)
             size = ct.sizeof(self._Reply) + len(payload) + 8 + 256
@@ -141,11 +151,15 @@ class IcmplibPinger(Pinger):
         self.can_trace = privileged
         self.name = "icmplib-raw" if privileged else "icmplib-dgram"
 
-    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None) -> Echo:
+    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None,
+             payload_size: int = DEFAULT_PAYLOAD) -> Echo:
         lib = self._lib
         if ttl is None or not self.privileged:
             try:
-                host = lib.ping(addr, count=1, interval=0, timeout=timeout, privileged=self.privileged)
+                host = lib.ping(
+                    addr, count=1, interval=0, timeout=timeout, privileged=self.privileged,
+                    payload_size=payload_size,
+                )
             except lib.ICMPLibError:
                 return Echo("error")
             if host.is_alive and host.rtts:
@@ -154,7 +168,8 @@ class IcmplibPinger(Pinger):
         try:
             with lib.ICMPv4Socket(privileged=True) as sock:
                 req = lib.ICMPRequest(
-                    destination=addr, id=random.randint(1, 0xFFFF), sequence=random.randint(1, 0xFFFF), ttl=ttl
+                    destination=addr, id=random.randint(1, 0xFFFF), sequence=random.randint(1, 0xFFFF),
+                    ttl=ttl, payload_size=payload_size,
                 )
                 sock.send(req)
                 rep = sock.receive(req, timeout)
@@ -171,11 +186,13 @@ class SystemPinger(Pinger):
     name = "system-ping"
     _TIME_RE = re.compile(r"time[=<]\s*([\d.]+)")
 
-    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None) -> Echo:
+    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None,
+             payload_size: int = DEFAULT_PAYLOAD) -> Echo:
         wait = str(max(1, round(timeout))) if sys.platform.startswith("linux") else str(int(timeout * 1000))
         try:
             out = subprocess.run(
-                ["ping", "-c", "1", "-W", wait, addr], capture_output=True, text=True, timeout=timeout + 2
+                ["ping", "-c", "1", "-W", wait, "-s", str(payload_size), addr],
+                capture_output=True, text=True, timeout=timeout + 2,
             ).stdout
         except (OSError, subprocess.TimeoutExpired):
             return Echo("error")
@@ -204,11 +221,11 @@ def get_pinger() -> Pinger:
 
 
 def run_series(pinger: Pinger, addr: str, count: int, interval: float, timeout: float,
-               tick: Callable[[], None] | None = None) -> ProbeStats:
+               tick: Callable[[], None] | None = None, payload_size: int = DEFAULT_PAYLOAD) -> ProbeStats:
     samples: list[float | None] = []
     for i in range(count):
         t0 = time.monotonic()
-        e = pinger.echo(addr, timeout)
+        e = pinger.echo(addr, timeout, payload_size=payload_size)
         samples.append(e.rtt if e.kind == "reply" else None)
         if tick:
             tick()
@@ -225,12 +242,15 @@ def probe_many(
     timeout: float,
     workers: int = 48,
     tick: Callable[[], None] | None = None,
+    payload_size: int = DEFAULT_PAYLOAD,
 ) -> dict[str, ProbeStats]:
     uniq = list(dict.fromkeys(addrs))
     if not uniq:
         return {}
     with ThreadPoolExecutor(max_workers=min(workers, len(uniq))) as ex:
-        results = ex.map(lambda a: run_series(pinger, a, count, interval, timeout, tick), uniq)
+        results = ex.map(
+            lambda a: run_series(pinger, a, count, interval, timeout, tick, payload_size), uniq,
+        )
         return dict(zip(uniq, results))
 
 

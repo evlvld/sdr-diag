@@ -71,6 +71,7 @@ DEFAULT_ANCHORS = {
 class CheckOptions:
     samples: int = 60
     interval: float = 0.5
+    payload_size: int = 32
     timeout: float = 1.0
     deep_pops: int = 6
     force_pops: list[str] = field(default_factory=list)
@@ -208,6 +209,7 @@ def run_check(
     quick = probe_many(
         pinger, quick_ips, quick_n, opts.interval, opts.timeout,
         tick=bar.ticker("quick", max(1, len(dict.fromkeys(quick_ips)) * quick_n), quick_msg),
+        payload_size=opts.payload_size,
     )
     for p, ip in zip(data.pops, quick_targets):
         p.stats, p.best_relay = quick.get(ip), ip
@@ -232,10 +234,12 @@ def run_check(
 
     status(f"Подробный замер {len(deep)} ближайших POP'ов (все релеи, {opts.samples} пакетов) и опорных узлов…")
     targets = [r.ip for code in deep for r in cfg.pops[code].relays] + list(opts.anchors.values())
-    full_msg = f"Подробный замер, {opts.samples} пакетов, интервал {opts.interval:g} с"
+    size_note = f", {opts.payload_size} байт" if opts.payload_size > 32 else ""
+    full_msg = f"Подробный замер, {opts.samples} пакетов, интервал {opts.interval:g} с{size_note}"
     full = probe_many(
         pinger, targets, opts.samples, opts.interval, opts.timeout,
         tick=bar.ticker("full", max(1, len(dict.fromkeys(targets)) * opts.samples), full_msg),
+        payload_size=opts.payload_size,
     )
     for code in deep:
         p = data.pop(code)
@@ -310,11 +314,12 @@ def run_check(
         kind = "локалки" if target == lan_ip else "шлюза"
         status(f"Замер {kind} {target}…")
         gw_n = max(opts.samples, 90)
-        gw_msg = f"Джиттер до {kind} {target}, {gw_n} пакетов"
+        gw_msg = f"Джиттер до {kind} {target}, {gw_n} пакетов{size_note}"
         gw = Hop(ttl=1, ip=target, segment="lan")
         gw.stats = run_series(
             pinger, target, gw_n, opts.interval, opts.timeout,
             tick=bar.ticker("gateway", gw_n, gw_msg),
+            payload_size=opts.payload_size,
         )
         data.gateway = gw
     else:

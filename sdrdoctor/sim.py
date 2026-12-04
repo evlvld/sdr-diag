@@ -139,7 +139,8 @@ class SimPinger(Pinger):
     def __init__(self, net: SimNet) -> None:
         self.net = net
 
-    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None) -> Echo:
+    def echo(self, addr: str, timeout: float = 1.0, ttl: int | None = None,
+             payload_size: int = 32) -> Echo:
         return self.net.echo(addr, ttl)
 
 
