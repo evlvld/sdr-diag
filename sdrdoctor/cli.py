@@ -12,7 +12,7 @@ from rich.table import Table
 from sdrdoctor import __version__
 from sdrdoctor.asn import NullResolver, RipeStatResolver
 from sdrdoctor.checker import DEFAULT_ANCHORS, CheckOptions, run_check
-from sdrdoctor.config import is_china_pop, load_config
+from sdrdoctor.config import load_config
 from sdrdoctor.diagnose import diagnose
 from sdrdoctor.geo import ClientInfo, lookup_client, parse_location
 from sdrdoctor.icmp import HEAVY_PAYLOAD, clamp_payload, get_pinger, probe_many, resolve_host
@@ -180,7 +180,7 @@ def cmd_demo(args) -> int:
 def cmd_pops(args) -> int:
     cfg = load_config(offline=args.offline)
     pinger = get_pinger()
-    first = {p.code: p.relays[0].ip for p in cfg.relay_pops() if not is_china_pop(p.desc)}
+    first = {p.code: p.relays[0].ip for p in cfg.relay_pops()}
     with console.status("Пингую по одному релею в каждом POP…"):
         st = probe_many(
             pinger, list(first.values()), args.samples, args.interval, args.timeout,
@@ -189,8 +189,7 @@ def cmd_pops(args) -> int:
     t = Table(title=f"POP'ы SDR (rev {cfg.revision}, {cfg.source})", title_justify="left")
     for col in ("POP", "Где", "релеев", "медиана", "потери", "IP релеев" if args.ips else "заметка"):
         t.add_column(col)
-    rows = sorted((p for p in cfg.relay_pops() if p.code in first),
-                  key=lambda p: (not st[first[p.code]].alive, st[first[p.code]].median or 0))
+    rows = sorted(cfg.relay_pops(), key=lambda p: (not st[first[p.code]].alive, st[first[p.code]].median or 0))
     for p in rows:
         s = st[first[p.code]]
         last = " ".join(r.ip for r in p.relays) if args.ips else (p.geo_note or "")
