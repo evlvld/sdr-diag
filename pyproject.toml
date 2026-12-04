@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sdr-analyse"
-version = "2.1"
+version = "2.2"
 description = "Диагностика пинга в CS2: локальная сеть, провайдер или Steam Datagram Relay"
 readme = "README.md"
 requires-python = ">=3.10"
